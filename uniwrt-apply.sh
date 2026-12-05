@@ -108,16 +108,17 @@ prune_dirs() { # file — remove the theme's now-empty parent directories
 }
 
 # Pick the downloader once, before any output is redirected, so a router
-# without one gets a visible message. uclient-fetch is OpenWrt's own (its
-# "wget"); -T only where this build supports it.
+# without one gets a visible message. curl comes first when installed: on
+# some routers OpenWrt's own uclient-fetch (its "wget") times out against
+# github.com while curl works. -T only where this uclient-fetch supports it.
 FETCHER=""
 pick_fetcher() {
-	if command -v uclient-fetch >/dev/null 2>&1; then
+	if command -v curl >/dev/null 2>&1; then FETCHER=curl
+	elif command -v uclient-fetch >/dev/null 2>&1; then
 		FETCHER=uclient-fetch
 		if uclient-fetch --help 2>&1 | grep -q -- '--timeout'; then FETCHER="uclient-fetch -T 20"; fi
 	elif command -v wget >/dev/null 2>&1; then FETCHER=wget
-	elif command -v curl >/dev/null 2>&1; then FETCHER=curl
-	else die "No downloader found (uclient-fetch, wget or curl)."
+	else die "No downloader found (curl, uclient-fetch or wget)."
 	fi
 }
 

@@ -31,6 +31,12 @@ Run on your router over SSH — installs or updates to the latest release ([stan
 wget -T 20 -O /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releases/latest/download/uniwrt-apply.sh && sh /tmp/uniwrt-apply.sh
 ```
 
+If it stops at *Connecting to … Connection timed out* while the router otherwise has Internet, OpenWrt's built-in downloader is having trouble with github.com on your router. Use curl instead (install it with `apk add curl` on 25.12, or `opkg update && opkg install curl` on 23.05 / 24.10). The installer then uses curl for its own downloads too:
+
+```sh
+curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releases/latest/download/uniwrt-apply.sh && sh /tmp/uniwrt-apply.sh
+```
+
 ---
 
 ## Screenshots
