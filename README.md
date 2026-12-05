@@ -82,8 +82,10 @@ wget -T 20 -O /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 - Off-canvas menu on phones and tablets
 
 **Dashboard**
-- System, CPU load, memory and uptime at a glance
-- Network interfaces, wireless radios and connected clients: Wi-Fi stations first with their signal, including stations on other access points when usteer is installed
+- System, CPU usage, memory and uptime at a glance, with the chip temperature where the router has a sensor
+- Network interfaces and wireless radios, with how busy each Wi-Fi channel is
+- **Check Internet** button: pings the gateway (on an access point, the main router) and `1.1.1.1`, looks up `openwrt.org` with the router's own DNS, and says which step fails. It only runs when you press it
+- Connected clients: Wi-Fi stations first with their signal, including stations on other access points when usteer is installed
 - Flash, RAM and swap usage
 - Live WAN throughput with peak, last-24-hour and since-boot totals
 - Quick-action tiles for the pages you use most
@@ -94,6 +96,7 @@ wget -T 20 -O /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 - Shows which LAN port each wired device is plugged into, and works on access points too: behind another router it shows that router as the uplink and looks up device IP addresses itself
 - Device types detected automatically: phones (including iPhones and Androids that hide their real address), tablets, laptops, computers, TVs, cameras, smart plugs, printers, NAS boxes, consoles and more
 - Tap any device to rename it or pick its icon (CCTV, TV, appliance, IoT, …); choices are saved on the router and kept across upgrades
+- Disconnect a Wi-Fi device, or block it from every Wi-Fi network of the router (saved in the standard Wi-Fi MAC filter, so it survives restarts). Blocked devices are listed at the top of the map, where they can be allowed again
 - Built for low-end routers: one small batched request per refresh, nothing polled when the page is closed or the tab is in the background, all drawing done in your browser
 
 **Appearance**
@@ -111,7 +114,7 @@ wget -T 20 -O /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 - Every stock LuCI component styled — tables, tabs, dialogs, tooltips, badges, progress bars, validation states — with checkboxes rendered as switches
 - Settings stored in UCI (`/etc/config/uniwrt`) and kept across upgrades
 - Architecture-independent `.ipk` and `.apk` packages
-- Fully self-contained: no web fonts, no CDNs, no telemetry
+- Fully self-contained: no web fonts, no CDNs, no telemetry. The only outside traffic is the Internet check, and only when you press it
 
 ---
 
