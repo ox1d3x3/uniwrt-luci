@@ -136,6 +136,14 @@ if printf '%s\n' "$FILES" | grep '/uniwrt.zh-cn.lmo$' >/dev/null; then
 	check "Chinese locale registered" [ "$(uciget luci.languages.zh_cn)" = '简体中文 (Simplified Chinese)' ]
 	rm -f "$UNIWRT_ROOT/usr/lib/lua/luci/i18n/base.zh-cn.lmo"
 fi
+if printf '%s\n' "$FILES" | grep '/uniwrt.es.lmo$' >/dev/null; then
+	check "Spanish not offered while LuCI itself is untranslated" [ -z "$(uciget luci.languages.es)" ]
+	mkdir -p "$UNIWRT_ROOT/usr/lib/lua/luci/i18n"; : > "$UNIWRT_ROOT/usr/lib/lua/luci/i18n/base.es.lmo"
+	check "re-run with LuCI's Spanish installed" run --file "$ARCHIVE"
+	check "Spanish locale registered" [ "$(uciget luci.languages.es)" = 'Español (Spanish)' ]
+	check "Chinese still not offered" [ -z "$(uciget luci.languages.zh_cn)" ]
+	rm -f "$UNIWRT_ROOT/usr/lib/lua/luci/i18n/base.es.lmo"
+fi
 check "theme activated on fresh install" [ "$(uciget luci.main.mediaurlbase)" = /luci-static/uniwrt ]
 check "keep.d manifest written" [ -f "$UNIWRT_ROOT/$KEEP" ]
 check "manifest lists itself and the config" bash -c "grep -qx /$KEEP '$UNIWRT_ROOT/$KEEP' && grep -qx /etc/config/uniwrt '$UNIWRT_ROOT/$KEEP'"
@@ -322,8 +330,8 @@ mkdir -p "$UNIWRT_ROOT/usr/lib/opkg"
 printf 'Package: luci-base\nStatus: install user installed\n\nPackage: luci-theme-uniwrt\nVersion: 2.0.39-r1\nStatus: install user installed\n\n' > "$UNIWRT_ROOT/usr/lib/opkg/status"
 expected_remove='luci-theme-uniwrt'
 if [ "$with_language" = 1 ]; then
-	printf 'Package: luci-i18n-uniwrt-zh-cn\nDepends: luci-theme-uniwrt\nStatus: install user installed\n\n' >> "$UNIWRT_ROOT/usr/lib/opkg/status"
-	expected_remove='luci-i18n-uniwrt-zh-cn luci-theme-uniwrt'
+	printf 'Package: luci-i18n-uniwrt-zh-cn\nDepends: luci-theme-uniwrt\nStatus: install user installed\n\nPackage: luci-i18n-uniwrt-es\nDepends: luci-theme-uniwrt\nStatus: install user installed\n\n' >> "$UNIWRT_ROOT/usr/lib/opkg/status"
+	expected_remove='luci-i18n-uniwrt-es luci-i18n-uniwrt-zh-cn luci-theme-uniwrt'
 fi
 rm -f "$BB/opkg"
 cat > "$BB/opkg" <<OPKG

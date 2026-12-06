@@ -32,7 +32,7 @@ set -eu
 REPO="ox1d3x3/uniwrt-luci"
 ARCHIVE="luci-theme-uniwrt-standalone.tar.gz"
 PKG="luci-theme-uniwrt"
-LANG_PKG="luci-i18n-uniwrt-zh-cn"
+LANG_PKGS="luci-i18n-uniwrt-zh-cn luci-i18n-uniwrt-es"
 
 # UNIWRT_ROOT lets the test suite run against a fake root; empty on a router.
 R="${UNIWRT_ROOT:-}"
@@ -279,7 +279,7 @@ do_install() {
 	migrated=0
 	if pkg_installed; then
 		set -- "$PKG"
-		if pkg_installed "$LANG_PKG"; then set -- "$LANG_PKG" "$PKG"; fi
+		for l in $LANG_PKGS; do pkg_installed "$l" && set -- "$l" "$@"; done
 		fresh=0
 		say "Removing the $PKG package (replaced by the standalone install)"
 		[ -f "$R$CONFIG" ] && cp -p "$R$CONFIG" "$TMP/uniwrt.config"
@@ -297,7 +297,9 @@ do_install() {
 		migrated=1
 		[ -f "$TMP/uniwrt.config" ] && cp -p "$TMP/uniwrt.config" "$R$CONFIG"
 		# The whole point: the package must be gone from what sysupgrade reports.
-		if pkg_installed || pkg_installed "$LANG_PKG"; then
+		still=0
+		for l in "$PKG" $LANG_PKGS; do pkg_installed "$l" && still=1; done
+		if [ "$still" = 1 ]; then
 			leave_uniwrt_theme; uci -q commit luci || true
 			die "A UniWRT package is still registered after removal — please report this. LuCI has been switched to a working theme."
 		fi
@@ -339,14 +341,18 @@ do_install() {
 	# theme was picked since — unless --keep-theme asks to leave LuCI as it is.
 	# (Package upgrades, which run without anyone asking, keep the choice.)
 	uci -q set luci.themes.UniWRT=/luci-static/uniwrt
-	# The standalone archive includes UniWRT's zh-cn catalog. Offer the locale
-	# in LuCI's language selector only where LuCI itself is translated too
-	# (luci-i18n-base-zh-cn); otherwise picking it would switch only UniWRT's
-	# own pages. Installing LuCI's Chinese later registers it by itself.
-	if [ -f "$R/usr/lib/lua/luci/i18n/uniwrt.zh-cn.lmo" ] && [ -f "$R/usr/lib/lua/luci/i18n/base.zh-cn.lmo" ]; then
-		uci -q get luci.languages >/dev/null || uci -q set luci.languages=internal
-		uci -q set luci.languages.zh_cn='简体中文 (Simplified Chinese)'
-	fi
+	# The standalone archive includes UniWRT's translations. Offer a locale in
+	# LuCI's language selector only where LuCI itself is translated too
+	# (luci-i18n-base-<lang>); otherwise picking it would switch only UniWRT's
+	# own pages. Installing LuCI's translation later registers it by itself.
+	# Entries: catalog suffix | luci.languages key | name, as LuCI's own packages set them.
+	for l in 'zh-cn|zh_cn|简体中文 (Simplified Chinese)' 'es|es|Español (Spanish)'; do
+		f="${l%%|*}"; k="${l#*|}"; n="${k#*|}"; k="${k%%|*}"
+		if [ -f "$R/usr/lib/lua/luci/i18n/uniwrt.$f.lmo" ] && [ -f "$R/usr/lib/lua/luci/i18n/base.$f.lmo" ]; then
+			uci -q get luci.languages >/dev/null || uci -q set luci.languages=internal
+			uci -q set "luci.languages.$k=$n"
+		fi
+	done
 	prev_theme="$(uci -q get luci.main.mediaurlbase 2>/dev/null || true)"
 	switched=0
 	if [ "$KEEPTHEME" != 1 ] && [ "$prev_theme" != /luci-static/uniwrt ]; then
