@@ -89,8 +89,8 @@ jobs:
           fetch-depth: 0
 
       - name: Build package with OpenWrt SDK
-        # Select the locale explicitly before compiling; the generic SDK action
-        # does not expose a way to enable CONFIG_LUCI_LANG_zh_Hans.
+        # Select the locales explicitly before compiling; the generic SDK action
+        # does not expose a way to enable CONFIG_LUCI_LANG_*.
         env:
           SDK_RELEASE: ${{ matrix.release }}
           SDK_IMAGE: ghcr.io/openwrt/sdk:${{ matrix.arch }}
@@ -109,8 +109,9 @@ jobs:
           set -euo pipefail
           sudo chown "$(id -u):$(id -g)" dist
           theme_ipk="$(find dist -maxdepth 1 -name "${PACKAGE}_*.ipk" | head -n1)"
-          i18n_ipk="$(find dist -maxdepth 1 -name "luci-i18n-uniwrt-zh-cn_*.ipk" | head -n1)"
-          sh scripts/make-standalone.sh "$theme_ipk" dist/luci-theme-uniwrt-standalone.tar.gz "$i18n_ipk"
+          mapfile -t i18n_ipks < <(find dist -maxdepth 1 -name "luci-i18n-uniwrt-*_*.ipk" | sort)
+          test "${#i18n_ipks[@]}" -eq 2   # zh-cn, es
+          sh scripts/make-standalone.sh "$theme_ipk" dist/luci-theme-uniwrt-standalone.tar.gz "${i18n_ipks[@]}"
           tar -tzvf dist/luci-theme-uniwrt-standalone.tar.gz
 
       - name: Upload package artifact
@@ -247,9 +248,11 @@ jobs:
           | 23.05.x | opkg | `luci-theme-uniwrt_*_all.ipk` (no `-r1`) |
 
           ```sh
-          apk add --allow-untrusted ./luci-theme-uniwrt-*.apk ./luci-i18n-uniwrt-zh-cn-*.apk  # 25.12+
-          opkg install ./luci-theme-uniwrt_*_all.ipk ./luci-i18n-uniwrt-zh-cn_*.ipk  # 23.05 / 24.10
+          apk add --allow-untrusted ./luci-theme-uniwrt-*.apk  # 25.12+
+          opkg install ./luci-theme-uniwrt_*_all.ipk  # 23.05 / 24.10
           ```
+
+          Translations are separate packages: `luci-i18n-uniwrt-zh-cn` (简体中文) and `luci-i18n-uniwrt-es` (Español). Install the one you need next to the theme, e.g. `apk add --allow-untrusted ./luci-i18n-uniwrt-es-*.apk`, or for 23.05 / 24.10 the `.ipk` named for your OpenWrt release.
 
           > A package install blocks Attended Sysupgrade (“Impossible package selection”) — see the README FAQ.
 
