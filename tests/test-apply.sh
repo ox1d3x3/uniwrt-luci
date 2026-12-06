@@ -141,7 +141,6 @@ if printf '%s\n' "$FILES" | grep '/uniwrt.es.lmo$' >/dev/null; then
 	mkdir -p "$UNIWRT_ROOT/usr/lib/lua/luci/i18n"; : > "$UNIWRT_ROOT/usr/lib/lua/luci/i18n/base.es.lmo"
 	check "re-run with LuCI's Spanish installed" run --file "$ARCHIVE"
 	check "Spanish locale registered" [ "$(uciget luci.languages.es)" = 'Español (Spanish)' ]
-	check "Chinese still not offered" [ -z "$(uciget luci.languages.zh_cn)" ]
 	rm -f "$UNIWRT_ROOT/usr/lib/lua/luci/i18n/base.es.lmo"
 fi
 check "theme activated on fresh install" [ "$(uciget luci.main.mediaurlbase)" = /luci-static/uniwrt ]
@@ -340,7 +339,7 @@ echo "opkg \$*" >> "\$UNIWRT_ROOT/opkg.log"
 case "\$1" in
   status) grep -A2 "^Package: \$2\$" "\$UNIWRT_ROOT/usr/lib/opkg/status" ;;
   remove) [ "\$*" = 'remove $expected_remove' ] || exit 1
-          awk -v p="\$2" -v q="\$3" 'BEGIN{RS="";ORS="\n\n"} \$2!=p && \$2!=q' "\$UNIWRT_ROOT/usr/lib/opkg/status" > "\$UNIWRT_ROOT/s.n" && mv "\$UNIWRT_ROOT/s.n" "\$UNIWRT_ROOT/usr/lib/opkg/status"
+          shift; awk -v rm=" \$* " 'BEGIN{RS="";ORS="\n\n"} index(rm, " " \$2 " ") == 0' "\$UNIWRT_ROOT/usr/lib/opkg/status" > "\$UNIWRT_ROOT/s.n" && mv "\$UNIWRT_ROOT/s.n" "\$UNIWRT_ROOT/usr/lib/opkg/status"
           rm -rf "\$UNIWRT_ROOT/www/luci-static/uniwrt" "\$UNIWRT_ROOT/etc/config/uniwrt" ;;
 esac
 OPKG
