@@ -90,11 +90,11 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 **Dashboard**
 - System, CPU usage, memory and uptime at a glance, with the chip temperature where the router has a sensor
-- Network interfaces and wireless radios, with how busy each Wi-Fi channel is
+- Network interfaces with the number of active connections, and wireless networks with how many devices are on each and how busy each Wi-Fi channel is
 - **Check Internet** button: pings the gateway (on an access point, the main router) and `1.1.1.1`, looks up `openwrt.org` with the router's own DNS, and says which step fails. It only runs when you press it
-- Connected clients: Wi-Fi stations first with their signal, including stations on other access points when usteer is installed
+- Connected clients: Wi-Fi stations first with their signal, including stations on other access points when usteer is installed, plus the busiest Wi-Fi devices right now with their live speed
 - Flash, RAM and swap usage
-- Live WAN throughput with peak, last-24-hour and since-boot totals
+- Live WAN throughput with a five-minute download/upload graph, peak, last-24-hour and since-boot totals
 - Quick-action tiles for the pages you use most
 
 **Network Map**
