@@ -95,6 +95,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 - Connected clients: Wi-Fi stations first with their signal, including stations on other access points when usteer is installed, plus the busiest Wi-Fi devices right now with their live speed
 - Flash, RAM and swap usage
 - Live WAN throughput with a five-minute download/upload graph, peak, last-24-hour and since-boot totals
+- Smooth live figures: numbers count, bars glide and the traffic graph scrolls continuously; the uptime card ticks every second. **Enhanced animation** (on automatically for routers with 2+ CPU cores, adjustable under *System → UniWRT Theme*) refreshes CPU, memory and traffic every 2 s instead of 5 s
 - Quick-action tiles for the pages you use most
 
 **Network Map**

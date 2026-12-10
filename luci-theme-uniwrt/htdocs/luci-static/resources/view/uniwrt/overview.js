@@ -14,6 +14,13 @@ var callAssoc = rpc.declare({ object: 'iwinfo', method: 'assoclist', params: [ '
 /* usteer (optional): stations of the other access points it peers with */
 var callUsteer = rpc.declare({ object: 'usteer', method: 'get_clients', expect: { '': {} } });
 var callNetDevs = rpc.declare({ object: 'network.device', method: 'status', expect: { '': {} } });
+var callNetDev  = rpc.declare({ object: 'network.device', method: 'status', params: [ 'name' ], expect: { '': {} } });
+
+/* per-tab session memory: figures that never change while the router runs
+   (board, cores, sensors, conntrack limit) and the last readings, so coming
+   back to the Overview paints at once and refreshes in the background */
+function sget(k) { try { return JSON.parse(sessionStorage.getItem('uniwrt-ov-' + k) || 'null'); } catch (e) { return null; } }
+function sset(k, v) { try { sessionStorage.setItem('uniwrt-ov-' + k, JSON.stringify(v)); } catch (e) {} }
 /* how busy a radio's channel is: cumulative airtime counters, read per refresh */
 var callSurvey = rpc.declare({ object: 'iwinfo', method: 'survey', params: [ 'device' ], expect: { results: [] } });
 
@@ -195,7 +202,15 @@ return view.extend({
 	cores: 1,
 
 	load: function() {
-		var self = this;
+		var self = this, st = sget('static'), last = sget('info');
+		/* known from earlier in this session: only the (cached) menu is awaited */
+		if (st && last) {
+			self.cores = st.cores; self.sensors = st.sensors; self.connMax = st.connMax;
+			return L.resolveDefault(ui.menu.load(), {}).then(function(menu) {
+				self.menuTree = menu || {};
+				return [ st.board, last, '', menu ];
+			});
+		}
 		return Promise.all([
 			L.resolveDefault(callBoard(), {}),
 			L.resolveDefault(callInfo(), {}),
@@ -208,6 +223,8 @@ return view.extend({
 			var m = String(d[2] || '').match(/^processor\s*:/gm);
 			self.cores = (m && m.length) || 1;
 			self.menuTree = d[3] || {};
+			sset('static', { board: d[0], cores: self.cores, sensors: self.sensors || [], connMax: self.connMax || 0 });
+			sset('info', Object.assign({ _at: Date.now() }, d[1]));
 			return d;
 		});
 	},
@@ -439,15 +456,75 @@ return view.extend({
 				self.updateWifi(d[2]);
 				self.updateClients(d[3], d[4], d[1], d[2], { ifs: apIfs, r: [ d[5], d[6] ] });
 				self.updateTop(apIfs, d[5]);
-				self.updateThroughput(d[4], d[1]);
+				if (!self.fast) self.updateThroughput(d[4], d[1]);
+				sset('info', Object.assign({ _at: Date.now() }, d[0]));
+				sset('snap', { ifaces: d[1], wifi: d[2], hints: d[3], apIfs: apIfs, surveyIfs: self._surveyIfs, staCount: self.staCount,
+				               busy: self.busy, temps: self.temps, conn: d[9], wan: self._wan, wanName: self._wanName });
 			});
 		}, 5);
 
+		/* Enhanced animation (System -> UniWRT Theme): the WAN counters are read
+		   every 2 s on their own, one small call, so throughput and the graph
+		   move in finer steps; CPU and memory come from the header, which
+		   refreshes at the same pace. */
+		this.fast = (window.__uniwrtEvery || 5) <= 2 || this.motionSetting() === '1' ||
+			(this.motionSetting() !== '0' && (this.cores || 1) >= 2);
+		if (this.fast) poll.add(function() {
+			if (document.hidden || !self._wan) return;
+			return L.resolveDefault(callNetDev(self._wan), null).then(function(st) {
+				if (!st || !st.statistics) return;
+				var devs = {}; devs[self._wan] = st;
+				self.updateThroughput(devs, self._ifaces);
+				var sh = window.__uniwrtInfo;
+				if (sh && Date.now() - sh.t < 3000) self.update(sh.info);
+			});
+		}, 2);
+
+		/* coming back within this session: paint the last readings at once */
+		var snap = sget('snap');
+		if (snap) {
+			self._ifaces = snap.ifaces; self._apIfs = snap.apIfs || []; self._surveyIfs = snap.surveyIfs || [];
+			self.staCount = snap.staCount || {}; self.busy = snap.busy || {}; self.temps = snap.temps || [];
+			self._wan = snap.wan; self._wanName = snap.wanName;
+			self.updateConn(snap.conn);
+			self.update(info);
+			self.updateIfaces(snap.ifaces); self.updateWifi(snap.wifi);
+			if (snap.pre) self.updateClients(snap.hints, null, snap.ifaces, snap.wifi, snap.pre);
+			self.drawGraph(null, null);
+			var lastPt = (self._pts || [])[(self._pts || []).length - 1];
+			if (lastPt) { tween(root.querySelector('#u-ov-rx'), lastPt[1], fmtRate); tween(root.querySelector('#u-ov-tx'), lastPt[2], fmtRate); }
+		}
+
 		/* first interface/wifi/clients/throughput paint */
 		Promise.all([ L.resolveDefault(callIfDump(), []), L.resolveDefault(callWifi(), {}), L.resolveDefault(callHints(), {}), L.resolveDefault(callNetDevs(), {}) ])
-			.then(function(d) { self._ifaces = d[0]; self.updateIfaces(d[0]); self.updateWifi(d[1]); self.updateClients(d[2], d[3], d[0], d[1]); self.updateThroughput(d[3], d[0]); });
+			.then(function(d) {
+				self._ifaces = d[0]; self.updateIfaces(d[0]); self.updateWifi(d[1]); self.updateClients(d[2], d[3], d[0], d[1]); self.updateThroughput(d[3], d[0]);
+				var old = sget('snap') || {};
+				sset('snap', Object.assign(old, { ifaces: d[0], wifi: d[1], hints: d[2], wan: self._wan, wanName: self._wanName }));
+			});
+
+		/* the uptime card is a clock: it ticks every second in the browser
+		   from the last reading, no router request involved */
+		window.setInterval(function() { if (!document.hidden) self.clock(); }, 1000);
 
 		return root;
+	},
+
+	motionSetting: function() {
+		return document.documentElement.getAttribute('data-uniwrt-motion') || 'auto';
+	},
+
+	clock: function() {
+		var u = this._up, root = this.root;
+		if (!u || !root) return;
+		var gone = Math.floor((Date.now() - u.at) / 1000), el = root.querySelector('#u-ov-up'), sub = root.querySelector('#u-ov-up-sub');
+		var up = u.uptime + gone, d = Math.floor(up / 86400), h = Math.floor(up % 86400 / 3600), m = Math.floor(up % 3600 / 60), sec = up % 60;
+		var txt = (d ? _('%dd').format(d) + ' ' : '') + ((d || h) ? _('%dh').format(h) + ' ' : '') + _('%dm').format(m) + ' ' + _('%ds').format(sec);
+		if (el && el.textContent !== txt) el.textContent = txt;
+		if (sub && u.clock) {
+			var t = new Date((u.clock + gone) * 1000);
+			sub.textContent = u.utc ? t.toLocaleString(undefined, { timeZone: 'UTC' }) : t.toLocaleString();
+		}
 	},
 
 	update: function(info) {
@@ -479,12 +556,17 @@ return view.extend({
 			$('u-ov-ram-sub').textContent = fmtBytes(used) + ' / ' + fmtBytes(total);
 		}
 		if (info.uptime && $('u-ov-up')) {
-			$('u-ov-up').textContent = fmtUptime(info.uptime);
-			$('u-ov-up').style.fontSize = '1.4rem';
+			/* the clock() ticker carries it on between readings */
 			/* 'unixtime' is the real instant; 'localtime' is already shifted by the
-			   router's UTC offset, so it may only be shown as if it were UTC */
-			if (info.unixtime) $('u-ov-up-sub').textContent = new Date(info.unixtime * 1000).toLocaleString();
-			else if (info.localtime) $('u-ov-up-sub').textContent = new Date(info.localtime * 1000).toLocaleString(undefined, { timeZone: 'UTC' });
+			   router's UTC offset, so it may only be shown as if it were UTC.
+			   A reading remembered from earlier carries the time it was taken. */
+			var at = info._at || Date.now(), u = this._up;
+			/* keep ticking from the running clock unless it drifted: a fresh
+			   reading must never make it step back a second */
+			var drift = u ? Math.abs(u.uptime + (at - u.at) / 1000 - info.uptime) : 99;
+			if (drift > 2) this._up = { uptime: info.uptime, at: at, clock: info.unixtime || info.localtime || 0, utc: !info.unixtime };
+			$('u-ov-up').style.fontSize = '1.4rem';
+			this.clock();
 		}
 		this.updateStorage(info);
 	},
@@ -865,6 +947,8 @@ return view.extend({
 			L.resolveDefault(callUsteer(), {})
 		])).then(function(r) {
 			if (token !== self._clientsToken) return;
+			/* remembered with the other readings for an instant return */
+			var o = sget('snap'); if (o) { o.pre = { ifs: apIfs, r: r }; sset('snap', o); }
 			var list = [], seen = {};
 			function add(mac, kind, sub, signal) {
 				mac = String(mac).toUpperCase();

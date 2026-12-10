@@ -49,12 +49,23 @@ return baseclass.extend({
 	numCores: 1,
 
 	__init__: function() {
-		var self = this;
-		L.resolveDefault(fs.read('/proc/cpuinfo'), '').then(function(text) {
-			var m = text.match(/^processor\s*:/gm);
-			self.numCores = (m && m.length) || 1;
+		var self = this, known = null;
+		/* the core count never changes: read /proc/cpuinfo once per browser session */
+		try { known = parseInt(sessionStorage.getItem('uniwrt-cores'), 10) || null; } catch (e) {}
+		this.cores = known ? Promise.resolve(known) : L.resolveDefault(fs.read('/proc/cpuinfo'), '').then(function(text) {
+			var m = String(text || '').match(/^processor\s*:/gm), n = (m && m.length) || 1;
+			try { sessionStorage.setItem('uniwrt-cores', n); } catch (e) {}
+			return n;
 		});
+		this.cores.then(function(n) { self.numCores = n; });
 		this.setup();
+	},
+
+	/* Enhanced animation: the light live figures refresh every 2 s instead of
+	   5 s. Setting (System -> UniWRT Theme): auto = on with 2+ CPU cores. */
+	interval: function(cores) {
+		var m = document.documentElement.getAttribute('data-uniwrt-motion');
+		return (m === '1' || (m !== '0' && cores >= 2)) ? 2 : 5;
 	},
 
 	icons: {
@@ -102,8 +113,13 @@ return baseclass.extend({
 		this.tick();
 		/* use LuCI's poll loop instead of setInterval so it batches with the
 		   framework's polling; tick() itself skips while the tab is hidden */
-		poll.add(L.bind(this.tick, this), 5);
-		poll.start();
+		var self = this;
+		this.cores.then(function(n) {
+			self.every = self.interval(n);
+			try { window.__uniwrtEvery = self.every; } catch (e) {}
+			poll.add(L.bind(self.tick, self), self.every);
+			poll.start();
+		});
 	},
 
 	tick: function() {
