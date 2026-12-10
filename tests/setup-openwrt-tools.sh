@@ -34,7 +34,13 @@ if [ -n "${BUSYBOX_SRC:-}" ]; then
 else
 	if [ ! -d "busybox-$BBVER" ]; then
 		log "downloading BusyBox $BBVER"
-		curl -fsSL -o bb.tar.bz2 "https://www.busybox.net/downloads/busybox-$BBVER.tar.bz2"
+		# busybox.net is sometimes unreachable; OpenWrt's own source mirror
+		# carries the same tarball (the checksum below guards either way)
+		for url in "https://www.busybox.net/downloads/busybox-$BBVER.tar.bz2" \
+		           "https://sources.openwrt.org/busybox-$BBVER.tar.bz2"; do
+			curl -fsSL --connect-timeout 20 --retry 2 -o bb.tar.bz2 "$url" && break
+			log "download failed: $url"
+		done
 		echo "$BBHASH  bb.tar.bz2" | sha256sum -c - >&2
 		tar xjf bb.tar.bz2
 	fi
