@@ -108,6 +108,41 @@ function resolvePath(tree, candidates, re, hint) {
 	return re ? searchTree(tree, re, hint) : null;
 }
 
+/* Count a number shown in `el` from its previous value to `to` over `ms`
+   (one shared requestAnimationFrame loop for the whole page, running only
+   while something is moving; text is rewritten only when the formatted
+   value changes). `to` may be an array for texts built from several numbers.
+   Skipped (set directly) for reduced motion and hidden tabs. */
+function tween(el, to, fmt, ms) {
+	if (!el) return;
+	var T = window.__uniwrtTween || (window.__uniwrtTween = (function() {
+		var items = new Map(), raf = 0;
+		function ease(k) { return k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2; }
+		function mix(a, b, e) { return Array.isArray(b) ? b.map(function(v, i) { return a[i] + (v - a[i]) * e; }) : a + (b - a) * e; }
+		function show(el, v, fmt) { var s = fmt(v); if (el.textContent !== s) el.textContent = s; }
+		function step(t) {
+			raf = 0;
+			items.forEach(function(it, el) {
+				var k = Math.min(1, (t - it.t0) / it.ms);
+				el._uv = mix(it.from, it.to, ease(k));
+				/* text changes need layout: ~20 updates a second reads as smooth counting */
+				if (k >= 1 || t - (it.shown || 0) >= 48) { it.shown = t; show(el, el._uv, it.fmt); }
+				if (k >= 1) items.delete(el);
+			});
+			if (items.size) raf = window.requestAnimationFrame(step);
+		}
+		return function(el, to, fmt, ms) {
+			var from = el._uv, still = document.hidden ||
+				(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+			var ok = from != null && (Array.isArray(to) ? Array.isArray(from) && from.length === to.length && to.every(isFinite) && from.every(isFinite) : isFinite(from) && isFinite(to));
+			if (!ok || still) { items.delete(el); el._uv = to; show(el, to, fmt); return; }
+			items.set(el, { from: from, to: to, fmt: fmt, ms: ms || 800, t0: window.performance.now() });
+			if (!raf) raf = window.requestAnimationFrame(step);
+		};
+	})());
+	T(el, to, fmt, ms);
+}
+
 /* meters are driven by a composited transform rather than width */
 function setMeter(meterEl, pct) {
 	if (!meterEl) return;
@@ -293,10 +328,13 @@ return view.extend({
 				])
 			]),
 			/* last five minutes, drawn from the readings this page already takes */
-			svgNode('<svg class="u-tp-graph" id="u-ov-graph" viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true">'
-				+ '<line class="u-tp-grid" x1="0" y1="40" x2="300" y2="40"/>'
-				+ '<path class="u-tp-area-rx" d=""/><path class="u-tp-area-tx" d=""/>'
-				+ '<path class="u-tp-line-rx" d=""/><path class="u-tp-line-tx" d=""/></svg>'),
+			/* the box clips; the SVG inside slides (a composited layer) */
+			E('div', { 'class': 'u-tp-graph' }, [
+				svgNode('<svg class="u-tp-roll" id="u-ov-graph" viewBox="0 0 300 80" preserveAspectRatio="none" aria-hidden="true">'
+					+ '<line class="u-tp-grid" x1="-300" y1="40" x2="600" y2="40"/>'
+					+ '<path class="u-tp-area-rx" d=""/><path class="u-tp-area-tx" d=""/>'
+					+ '<path class="u-tp-line-rx" d=""/><path class="u-tp-line-tx" d=""/></svg>')
+			]),
 			E('div', { 'class': 'u-tp-graph-meta' }, [
 				E('span', { 'id': 'u-ov-graph-span' }, [ _('Last minute') ]),
 				E('span', { 'id': 'u-ov-graph-max' }, [ '' ])
@@ -424,7 +462,7 @@ return view.extend({
 			   show the same figure; the load average until it has one */
 			var sh = window.__uniwrtInfo;
 			var pct = (sh && sh.cpu != null && Date.now() - sh.t < 12000) ? sh.cpu : Math.min(load1 / cores, 1) * 100;
-			$('u-ov-cpu').textContent = pct.toFixed(0) + '%';
+			tween($('u-ov-cpu'), pct, function(v) { return v.toFixed(0) + '%'; });
 			var meter = $('u-ov-cpu-meter');
 			if (meter) { meter.className = 'u-meter ' + level(pct); setMeter(meter, pct); }
 			var sub = $('u-ov-cpu-sub'), soc = (this.temps || []).filter(function(t) { return t.kind === 'soc'; })[0];
@@ -435,7 +473,7 @@ return view.extend({
 		if (info.memory && info.memory.total && $('u-ov-ram')) {
 			var total = info.memory.total, avail = info.memory.available || info.memory.free, used = total - avail;
 			var pctR = used / total * 100;
-			$('u-ov-ram').textContent = pctR.toFixed(0) + '%';
+			tween($('u-ov-ram'), pctR, function(v) { return v.toFixed(0) + '%'; });
 			var mr = $('u-ov-ram-meter');
 			if (mr) { mr.className = 'u-meter ' + level(pctR); setMeter(mr, pctR); }
 			$('u-ov-ram-sub').textContent = fmtBytes(used) + ' / ' + fmtBytes(total);
@@ -485,20 +523,40 @@ return view.extend({
 		rows.sort(function(a, b) { return (b.down + b.up) - (a.down + a.up); });
 		rows = rows.slice(0, 5);
 		var max = rows.length ? rows[0].down + rows[0].up : 1, list = box.querySelector('#u-ov-top-list');
-		list.replaceChildren.apply(list, rows.length ? rows.map(function(r) {
-			var h = hints[r.mac] || hints[r.mac.toLowerCase()] || {}, name = h.name || (h.ipaddrs || [])[0] || h.ipv4 || r.mac;
-			return E('div', { 'class': 'u-ov-top-row', 'title': r.mac }, [
-				E('span', { 'class': 'u-ov-top-name' }, [ name ]),
-				E('span', { 'class': 'u-ov-top-rate' }, [ '\u2193 ' + fmtRate(r.down) + '  \u2191 ' + fmtRate(r.up) + ' Mbps' ]),
-				E('span', { 'class': 'u-ov-top-bar' }, [ E('i', { 'style': 'transform:scaleX(' + ((r.down + r.up) / max).toFixed(3) + ')' }) ])
-			]);
-		}) : [ E('div', { 'class': 'u-card-sub' }, [ this._staSeen ? _('No Wi-Fi traffic right now') : _('Measuring…') ]) ]);
+		/* rows are kept per device and updated in place, so their bars glide
+		   and a change of ranking only moves rows */
+		var old = {};
+		Array.prototype.forEach.call(list.children, function(c) { if (c.getAttribute('data-mac')) old[c.getAttribute('data-mac')] = c; });
+		if (!rows.length) {
+			list.replaceChildren(E('div', { 'class': 'u-card-sub' }, [ this._staSeen ? _('No Wi-Fi traffic right now') : _('Measuring…') ]));
+		} else {
+			Array.prototype.slice.call(list.children).forEach(function(c) { if (!c.getAttribute('data-mac')) c.remove(); });
+			rows.forEach(function(r) {
+				var h = hints[r.mac] || hints[r.mac.toLowerCase()] || {}, name = h.name || (h.ipaddrs || [])[0] || h.ipv4 || r.mac;
+				var el = old[r.mac], fresh = !el;
+				if (fresh) el = E('div', { 'class': 'u-ov-top-row', 'data-mac': r.mac, 'title': r.mac }, [
+					E('span', { 'class': 'u-ov-top-name' }, [ '' ]),
+					E('span', { 'class': 'u-ov-top-rate' }, [ '' ]),
+					E('span', { 'class': 'u-ov-top-bar' }, [ E('i') ])
+				]);
+				delete old[r.mac];
+				if (el.firstChild.textContent !== name) el.firstChild.textContent = name;
+				tween(el.children[1], [ r.down, r.up ], function(v) { return '↓ ' + fmtRate(v[0]) + '  ↑ ' + fmtRate(v[1]) + ' Mbps'; });
+				list.appendChild(el);   /* moves an existing row into its new place */
+				var bar = el.lastChild.firstChild, w = 'scaleX(' + ((r.down + r.up) / max).toFixed(3) + ')';
+				if (fresh) window.requestAnimationFrame(function() { bar.style.transform = w; }); else bar.style.transform = w;
+			});
+			Object.keys(old).forEach(function(m) { old[m].remove(); });
+		}
 		this._staSeen = true;
 	},
 
-	/* Download/upload over the last five minutes (bytes/s): one SVG with four
-	   path attributes updated per refresh. The readings are kept for the
-	   browser session, so the graph survives switching pages. */
+	/* Download/upload over the last five minutes (bytes/s), drawn as one SVG.
+	   The graph runs one reading behind: each new point is drawn just past the
+	   right edge and the curves glide left over the next refresh interval (a
+	   composited transform, no redraw per frame), so it scrolls continuously
+	   instead of jumping every 5 s. Readings are kept for the browser session,
+	   so the graph survives switching pages. */
 	drawGraph: function(rx, tx) {
 		var svg = (this.root || document).querySelector('#u-ov-graph');
 		if (!svg) return;
@@ -506,30 +564,49 @@ return view.extend({
 		if (!pts) { try { pts = JSON.parse(sessionStorage.getItem(key) || '[]'); } catch (e) {} }
 		if (!Array.isArray(pts)) pts = [];
 		if (rx != null) pts.push([ now, rx, tx ]);
-		pts = pts.filter(function(p) { return now - p[0] <= 300000; });
+		pts = pts.filter(function(p) { return now - p[0] <= 320000; });
 		this._pts = pts;
 		try { sessionStorage.setItem(key, JSON.stringify(pts)); } catch (e) {}
 
 		var max = 0;
 		pts.forEach(function(p) { max = Math.max(max, p[1], p[2]); });
-		var top = Math.max(max * 1.15, 125000);   /* never zoom in below 1 Mbps */
+		/* the scale grows at once but shrinks gently, so the curves don't jump */
+		var want = Math.max(max * 1.15, 125000);   /* never zoom in below 1 Mbps */
+		var top = this._top = this._top ? Math.max(want, this._top * .8 + want * .2) : want;
+		var n = pts.length, tEnd = n ? pts[n - 1][0] : now;
+		var step = n > 1 ? Math.min(15000, Math.max(1000, tEnd - pts[n - 2][0])) : 5000;
 		/* the time axis grows with the readings, from one minute up to five */
-		var span = pts.length ? Math.min(300, Math.max(60, Math.ceil((now - pts[0][0]) / 60000) * 60)) : 60;
-		function xOf(t) { return 300 - (now - t) / 1000 / span * 300; }
+		var span = n ? Math.min(300, Math.max(60, Math.ceil((tEnd - pts[0][0]) / 60000) * 60)) : 60;
+		var dx = step / 1000 / span * 300;
+		var P = pts.map(function(p) { return [ 300 + dx - (tEnd - p[0]) / 1000 / span * 300 ]; });
 		function path(i, area) {
-			if (pts.length < 2) return '';
-			var d = pts.map(function(p, k) {
-				return (k ? 'L' : 'M') + xOf(p[0]).toFixed(1) + ' ' + (80 - p[i] / top * 76).toFixed(1);
-			}).join('');
-			return area ? d + 'L300 80L' + xOf(pts[0][0]).toFixed(1) + ' 80Z' : d;
+			if (n < 2) return '';
+			var xy = P.map(function(x, k) { return [ x[0], 80 - pts[k][i] / top * 76 ]; }), f = function(v) { return v.toFixed(1); };
+			/* gently curved: each reading is a control point, segments meet halfway */
+			var d = 'M' + f(xy[0][0]) + ' ' + f(xy[0][1]);
+			for (var k = 1; k < n; k++)
+				d += 'Q' + f(xy[k - 1][0]) + ' ' + f(xy[k - 1][1]) + ' ' + f((xy[k - 1][0] + xy[k][0]) / 2) + ' ' + f((xy[k - 1][1] + xy[k][1]) / 2);
+			d += 'L' + f(xy[n - 1][0]) + ' ' + f(xy[n - 1][1]);
+			return area ? d + 'L' + f(xy[n - 1][0]) + ' 80L' + f(xy[0][0]) + ' 80Z' : d;
 		}
-		var el = svg.children;
-		el[1].setAttribute('d', path(1, true)); el[2].setAttribute('d', path(2, true));
-		el[3].setAttribute('d', path(1, false)); el[4].setAttribute('d', path(2, false));
+		var roll = svg, el = svg.querySelectorAll('path');
+		el[0].setAttribute('d', path(1, true)); el[1].setAttribute('d', path(2, true));
+		el[2].setAttribute('d', path(1, false)); el[3].setAttribute('d', path(2, false));
+		/* one interval in screen pixels: the SVG stretches its 300 units over the box */
+		var dxPx = dx / 300 * (svg.parentNode.clientWidth || 300);
+		var glide = rx != null && n > 1 && !document.hidden &&
+			!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+		roll.style.transition = 'none';
+		roll.style.transform = glide ? 'translateX(0px)' : 'translateX(' + (-dxPx).toFixed(1) + 'px)';
+		if (glide) {
+			void roll.getBoundingClientRect();
+			roll.style.transition = 'transform ' + step + 'ms linear';
+			roll.style.transform = 'translateX(' + (-dxPx).toFixed(1) + 'px)';
+		}
 		var lbl = (this.root || document).querySelector('#u-ov-graph-span');
 		if (lbl) lbl.textContent = N_(span / 60, 'Last minute', 'Last %d minutes').format(span / 60);
 		var m = (this.root || document).querySelector('#u-ov-graph-max');
-		if (m) m.textContent = pts.length > 1 ? _('max %s Mbps').format(fmtRate(max)) : _('Measuring…');
+		if (m) m.textContent = n > 1 ? _('max %s Mbps').format(fmtRate(max)) : _('Measuring…');
 	},
 
 	readTemps: function(vals) {
@@ -681,8 +758,8 @@ return view.extend({
 			if (dt > 0) {
 				var rxRate = Math.max(0, (rx - this._lastRx) / dt);
 				var txRate = Math.max(0, (tx - this._lastTx) / dt);
-				rxEl.textContent = fmtRate(rxRate);
-				txEl.textContent = fmtRate(txRate);
+				tween(rxEl, rxRate, fmtRate);
+				tween(txEl, txRate, fmtRate);
 				this.drawGraph(rxRate, txRate);
 				if (rxRate > rec.peakRx) rec.peakRx = rxRate;
 				if (txRate > rec.peakTx) rec.peakTx = txRate;
