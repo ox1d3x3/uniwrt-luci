@@ -391,9 +391,6 @@ do_install() {
 		switched=1
 	fi
 	uci -q commit luci
-	if [ -f "$R$CONFIG" ]; then
-		uci -q set uniwrt.global.edition="$EDITION" && uci -q commit uniwrt || true
-	fi
 	if [ "$EDITION" = full ] && [ -z "$R" ] && [ -f "$SYSCTL_FULL" ]; then
 		# Byte counts per connection, for the Traffic Map.
 		sysctl -q -p "$SYSCTL_FULL" >/dev/null 2>&1 || true
