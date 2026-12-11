@@ -2,14 +2,18 @@
 #
 # uniwrt-apply.sh — install, update or remove UniWRT Portal on OpenWrt.
 #
-#   sh uniwrt-apply.sh               Standalone install, or update to the latest release
+#   sh uniwrt-apply.sh               Interactive menu (when run in a terminal);
+#                                    otherwise install or update the latest release
 #   sh uniwrt-apply.sh --uninstall   Remove a standalone install
 #   sh uniwrt-apply.sh --status      Show how UniWRT is installed and check its files
 #   sh uniwrt-apply.sh --package     Install the .apk / .ipk package instead
 #
 # Options for a standalone install:
+#   --standard         Standard edition (the default; light on any router)
+#   --full             Full edition: Standard plus the Traffic Map
 #   --version vX.Y.Z   Install that release instead of the latest
 #   --file PATH        Install from a downloaded luci-theme-uniwrt-standalone.tar.gz
+#                      (for --full, luci-theme-uniwrt-full.tar.gz must sit beside it)
 #   --keep-theme       Update UniWRT's files but leave LuCI on its current theme
 #
 # Why "standalone"?
@@ -31,14 +35,19 @@ set -eu
 
 REPO="ox1d3x3/uniwrt-luci"
 ARCHIVE="luci-theme-uniwrt-standalone.tar.gz"
+ADDON="luci-theme-uniwrt-full.tar.gz"
 PKG="luci-theme-uniwrt"
 LANG_PKGS="luci-i18n-uniwrt-zh-cn luci-i18n-uniwrt-es"
+# Removed together with the theme package when switching to standalone.
+EXTRA_PKGS="luci-theme-uniwrt-full $LANG_PKGS"
 
 # UNIWRT_ROOT lets the test suite run against a fake root; empty on a router.
 R="${UNIWRT_ROOT:-}"
 KEEP="/lib/upgrade/keep.d/uniwrt-standalone"
 VERSION_FILE="/usr/share/ucode/luci/template/themes/uniwrt/version"
 CONFIG="/etc/config/uniwrt"
+FULL_MARK="/usr/share/rpcd/ucode/uniwrt-traffic"
+SYSCTL_FULL="/etc/sysctl.d/90-uniwrt-traffic.conf"
 
 say()  { printf '\033[1;34m[uniwrt]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[uniwrt]\033[0m %s\n' "$*" >&2; }
@@ -150,8 +159,8 @@ fetch_reason() {
 	grep -iE 'error|timed out|failed|refused|unreachable|resolve|not found|denied|certificate' "$TMP/fetch.err" 2>/dev/null | tail -n 1
 }
 
-verify_sum() { # dir — checks $ARCHIVE against SHA256SUMS in the same dir
-	( cd "$1" && grep "  $ARCHIVE\$" SHA256SUMS > SHA256SUMS.one 2>/dev/null && [ -s SHA256SUMS.one ] \
+verify_sum() { # dir [name] — checks name (default $ARCHIVE) against SHA256SUMS in the same dir
+	( cd "$1" && grep "  ${2:-$ARCHIVE}\$" SHA256SUMS > SHA256SUMS.one 2>/dev/null && [ -s SHA256SUMS.one ] \
 		&& sha256sum -c SHA256SUMS.one >/dev/null 2>&1 )
 }
 
@@ -192,6 +201,9 @@ leave_uniwrt_theme() {
 	say "Switched LuCI to $fallback"
 }
 
+installed_edition() { [ -f "$R$FULL_MARK" ] && echo full || echo standard; }
+edition_name() { [ "$1" = full ] && echo "Full edition" || echo "Standard edition"; }
+
 # ---------------------------------------------------------------- locate ----
 
 locate_archive() {
@@ -204,6 +216,14 @@ locate_archive() {
 			cp "$(dirname "$FILE")/SHA256SUMS" "$TMP/"
 			verify_sum "$TMP" || die "Checksum mismatch for $FILE — download it again."
 			say "Checksum OK"
+		fi
+		if [ "$EDITION" = full ]; then
+			a="$(dirname "$FILE")/$ADDON"
+			[ -f "$a" ] || die "The Full edition needs $ADDON next to $FILE — download it from the same release."
+			cp "$a" "$TMP/$ADDON"
+			if [ -f "$TMP/SHA256SUMS" ]; then
+				verify_sum "$TMP" "$ADDON" || die "Checksum mismatch for $a — download it again."
+			fi
 		fi
 		return
 	fi
@@ -227,6 +247,13 @@ locate_archive() {
 		why="$(fetch_reason)"; die "Download failed: SHA256SUMS${why:+ ($why)}"
 	fi
 	verify_sum "$TMP" || die "Checksum mismatch — the download is incomplete or corrupt. Nothing was changed."
+	if [ "$EDITION" = full ]; then
+		if ! fetch "$base/$ADDON" "$TMP/$ADDON" 2>>"$TMP/fetch.err"; then
+			why="$(fetch_reason)"
+			die "Could not download the Full edition add-on${why:+ ($why)}. The Full edition exists from v2.0.60 onward. Nothing was changed."
+		fi
+		verify_sum "$TMP" "$ADDON" || die "Checksum mismatch for the Full edition add-on. Nothing was changed."
+	fi
 	say "Checksum OK"
 }
 
@@ -259,6 +286,10 @@ do_install() {
 	mkdir -p "$TMP/root"
 	tar -xzf "$TMP/$ARCHIVE" -C "$TMP/root" 2>/dev/null || die "Could not unpack the archive."
 	[ -f "$TMP/root$VERSION_FILE" ] || die "That is not a UniWRT standalone archive."
+	if [ "$EDITION" = full ]; then
+		tar -xzf "$TMP/$ADDON" -C "$TMP/root" 2>/dev/null || die "Could not unpack the Full edition add-on."
+		[ -f "$TMP/root$FULL_MARK" ] || die "That is not a UniWRT Full edition add-on."
+	fi
 	NEWVER="$(read_version "$TMP/root$VERSION_FILE")"
 	OLDVER="$(installed_version)"
 
@@ -279,7 +310,7 @@ do_install() {
 	migrated=0
 	if pkg_installed; then
 		set -- "$PKG"
-		for l in $LANG_PKGS; do pkg_installed "$l" && set -- "$l" "$@"; done
+		for l in $EXTRA_PKGS; do pkg_installed "$l" && set -- "$l" "$@"; done
 		fresh=0
 		say "Removing the $PKG package (replaced by the standalone install)"
 		[ -f "$R$CONFIG" ] && cp -p "$R$CONFIG" "$TMP/uniwrt.config"
@@ -298,7 +329,7 @@ do_install() {
 		[ -f "$TMP/uniwrt.config" ] && cp -p "$TMP/uniwrt.config" "$R$CONFIG"
 		# The whole point: the package must be gone from what sysupgrade reports.
 		still=0
-		for l in "$PKG" $LANG_PKGS; do pkg_installed "$l" && still=1; done
+		for l in "$PKG" $EXTRA_PKGS; do pkg_installed "$l" && still=1; done
 		if [ "$still" = 1 ]; then
 			leave_uniwrt_theme; uci -q commit luci || true
 			die "A UniWRT package is still registered after removal — please report this. LuCI has been switched to a working theme."
@@ -360,9 +391,21 @@ do_install() {
 		switched=1
 	fi
 	uci -q commit luci
+	if [ -f "$R$CONFIG" ]; then
+		uci -q set uniwrt.global.edition="$EDITION" && uci -q commit uniwrt || true
+	fi
+	if [ "$EDITION" = full ] && [ -z "$R" ] && [ -f "$SYSCTL_FULL" ]; then
+		# Byte counts per connection, for the Traffic Map.
+		sysctl -q -p "$SYSCTL_FULL" >/dev/null 2>&1 || true
+	fi
 	drop_owut_remove
 	clear_caches
 
+	if [ "$EDITION" = full ]; then
+		say "Edition: Full (Traffic Map is under its own menu entry)"
+	else
+		say "Edition: Standard"
+	fi
 	if [ "$fresh" = 1 ]; then
 		if [ "$(uci -q get luci.main.mediaurlbase 2>/dev/null || true)" = /luci-static/uniwrt ]; then say "Done — UniWRT $NEWVER is installed and active."
 		else say "Done — UniWRT $NEWVER is installed."; fi
@@ -417,13 +460,15 @@ do_package() {
 	if command -v apk >/dev/null 2>&1; then
 		P="$(ls -1 "$PKG"-*.apk 2>/dev/null | sort | tail -n1 || true)"
 		[ -n "$P" ] || die "No $PKG-*.apk found in $(pwd)"
-		say "Installing $P via apk"
-		apk add --allow-untrusted "./$P"
+		F=""; [ "$EDITION" = full ] && { F="$(ls -1 luci-theme-uniwrt-full-*.apk 2>/dev/null | sort | tail -n1 || true)"; [ -n "$F" ] || die "No luci-theme-uniwrt-full-*.apk found in $(pwd)"; }
+		say "Installing $P${F:+ and $F} via apk"
+		apk add --allow-untrusted "./$P" ${F:+"./$F"}
 	elif command -v opkg >/dev/null 2>&1; then
 		P="$(ls -1 "$PKG"_*_all.ipk 2>/dev/null | sort | tail -n1 || true)"
 		[ -n "$P" ] || die "No ${PKG}_*_all.ipk found in $(pwd)"
-		say "Installing $P via opkg"
-		opkg install "./$P"
+		F=""; [ "$EDITION" = full ] && { F="$(ls -1 luci-theme-uniwrt-full_*_all.ipk 2>/dev/null | sort | tail -n1 || true)"; [ -n "$F" ] || die "No luci-theme-uniwrt-full_*_all.ipk found in $(pwd)"; }
+		say "Installing $P${F:+ and $F} via opkg"
+		opkg install "./$P" ${F:+"./$F"}
 	else
 		die "Neither apk nor opkg found — is this an OpenWrt device?"
 	fi
@@ -445,7 +490,7 @@ do_status() {
 		warn "UniWRT $(installed_version) is installed BOTH as a package and standalone."
 		warn "Attended Sysupgrade will fail while the package is installed. Run this script without options to fix it."
 	elif [ "$sa" = 1 ]; then
-		say "UniWRT $(installed_version) — standalone install (kept across firmware upgrades)"
+		say "UniWRT $(installed_version) $(edition_name "$(installed_edition)") — standalone install (kept across firmware upgrades)"
 	elif [ "$pk" = 1 ]; then
 		say "UniWRT $(installed_version) — installed as a package"
 		warn "Attended Sysupgrade will fail until it is removed. Run this script without options to switch to the standalone install."
@@ -468,9 +513,68 @@ do_status() {
 	fi
 }
 
+# ------------------------------------------------------------------ menu ----
+
+box_info() {
+	model="$(cat "$R/tmp/sysinfo/model" 2>/dev/null || true)"
+	[ -n "$model" ] || model="$(ubus call system board 2>/dev/null | sed -n 's/.*"model": *"\([^"]*\)".*/\1/p' | head -n1 || true)"
+	release="$(sed -n "s/^DISTRIB_RELEASE=['\"]\{0,1\}\([^'\"]*\).*/\1/p" "$R/etc/openwrt_release" 2>/dev/null || true)"
+	cores="$(grep -c '^processor' "$R/proc/cpuinfo" 2>/dev/null || true)"
+	case "$cores" in ''|*[!0-9]*|0) cores=1 ;; esac
+	ram_mb="$(awk '/^MemTotal:/{printf "%d", $2/1024}' "$R/proc/meminfo" 2>/dev/null || true)"
+	free_kb="$(df -P -k "$R/overlay" 2>/dev/null | awk 'END{print $4}')"
+	case "$free_kb" in ''|*[!0-9]*) free_kb="$(df -P -k "$R/" 2>/dev/null | awk 'END{print $4}')" ;; esac
+	case "$free_kb" in ''|*[!0-9]*) free_kb="" ;; esac
+	ram_mb="${ram_mb:-0}"
+}
+
+show_menu() {
+	box_info
+	cur=""; curv="$(installed_version)"
+	if standalone_installed || pkg_installed; then cur="$(installed_edition)"; fi
+	full_ok=1
+	[ "$cores" -ge 2 ] && [ "$ram_mb" -ge 120 ] || full_ok=0
+	ap=0
+	if [ -z "$(uci -q get network.wan.proto 2>/dev/null || true)" ] || [ "$(uci -q get dhcp.lan.ignore 2>/dev/null || true)" = 1 ]; then ap=1; fi
+
+	printf '\n\033[1m  UniWRT Portal installer\033[0m\n\n'
+	printf '  Router     %s\n' "${model:-unknown}"
+	printf '  OpenWrt    %s\n' "${release:-unknown}"
+	printf '  CPU / RAM  %s core(s), %s MB\n' "$cores" "$ram_mb"
+	[ -n "$free_kb" ] && printf '  Free flash %s KB\n' "$free_kb"
+	if [ -n "$cur" ]; then printf '  Installed  UniWRT %s, %s\n' "${curv:-?}" "$(edition_name "$cur")"
+	else printf '  Installed  not installed\n'; fi
+	printf '\n'
+	printf '  1) Standard edition%s\n' "$( [ "$cur" = standard ] && echo '  (installed)' || echo '  (recommended)')"
+	printf '       Overview dashboard, Network Map, live header, themes and settings.\n'
+	printf '       Light on any router; about 1 MB of flash.\n'
+	printf '  2) Full edition%s\n' "$( [ "$cur" = full ] && echo '  (installed)')"
+	printf '       Everything in Standard plus the Traffic Map: which countries your\n'
+	printf '       internet traffic goes to, live on a world map. About 1.5 MB more\n'
+	printf '       flash; best on routers with 2+ CPU cores and 128 MB+ RAM.\n'
+	[ "$full_ok" = 0 ] && printf '       \033[33mThis router has %s core(s) / %s MB RAM — Standard is the better fit.\033[0m\n' "$cores" "$ram_mb"
+	[ "$ap" = 1 ] && printf '       \033[33mThis looks like an access point: the main router handles internet\n       traffic, so the Traffic Map would stay mostly empty here.\033[0m\n'
+	[ -n "$cur" ] && printf '  3) Remove UniWRT\n'
+	printf '  4) Status — check the installed files\n'
+	printf '  0) Exit\n\n'
+	while :; do
+		printf '  Choose [1]: '
+		read -r choice || choice=0
+		case "${choice:-1}" in
+			1) EDITION=standard; break ;;
+			2) EDITION=full; break ;;
+			3) [ -n "$cur" ] && { MODE=uninstall; break; } ;;
+			4) MODE=status; break ;;
+			0|q|Q) say "Nothing was changed."; exit 0 ;;
+		esac
+		printf '  Please type 1, 2%s, 4 or 0.\n' "$( [ -n "$cur" ] && echo ', 3')"
+	done
+	printf '\n'
+}
+
 # ------------------------------------------------------------------ main ----
 
-MODE=install; WANT=""; FILE=""; KEEPTHEME=0
+MODE=install; WANT=""; FILE=""; KEEPTHEME=0; EDITION=""; ASKED=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--uninstall|--remove) MODE=uninstall ;;
@@ -479,12 +583,25 @@ while [ $# -gt 0 ]; do
 		--version)            shift; WANT="${1:-}"; [ -n "$WANT" ] || die "--version needs a tag, e.g. v2.0.39" ;;
 		--file)               shift; FILE="${1:-}"; [ -n "$FILE" ] || die "--file needs a path" ;;
 		--keep-theme)         KEEPTHEME=1 ;;
+		--standard)           EDITION=standard; ASKED=1 ;;
+		--full)               EDITION=full; ASKED=1 ;;
 		-h|--help)            usage; exit 0 ;;
 		*)                    usage; die "Unknown option: $1" ;;
 	esac
 	shift
 done
 case "$WANT" in ""|v*) ;; *) WANT="v$WANT" ;; esac
+
+# Interactive menu: only when nothing was asked for on the command line and
+# someone is at a terminal (never in scripts, pipes or the test suite).
+if [ "$MODE" = install ] && [ "$ASKED" = 0 ] && [ -z "$WANT$FILE" ] && [ "$KEEPTHEME" = 0 ] \
+   && [ -t 0 ] && [ -t 1 ] && [ -z "${UNIWRT_NO_MENU:-}" ]; then
+	show_menu
+fi
+# Updates keep the edition that is installed; a first install is Standard.
+if [ -z "$EDITION" ]; then
+	if standalone_installed || pkg_installed; then EDITION="$(installed_edition)"; else EDITION=standard; fi
+fi
 
 case "$MODE" in
 	install)   do_install ;;

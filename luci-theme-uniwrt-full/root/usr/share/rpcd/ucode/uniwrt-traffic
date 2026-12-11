@@ -1,0 +1,133 @@
+// UniWRT Full — Traffic Map backend (rpcd ucode plugin, ubus "uniwrt.traffic").
+//
+//   flows: the router's open Internet connections, summed per remote address:
+//          [ address, bytes sent to it, bytes received from it, connections ]
+//
+// One read of /proc/net/nf_conntrack per call; nothing runs between calls and
+// nothing is stored. Which country an address is in is looked up in the
+// browser, so the router never loads an IP database.
+//
+// Copyright (C) 2026 ox1d3x3 — Apache-2.0
+
+'use strict';
+
+import { open, readfile } from 'fs';
+import { connect } from 'ubus';
+
+const MAX_FLOWS = 1500;
+// the test suite points these at sample files; unset on a router
+const CONNTRACK = getenv('UNIWRT_CONNTRACK') ?? '/proc/net/nf_conntrack';
+const ACCT = getenv('UNIWRT_CONNTRACK_ACCT') ?? '/proc/sys/net/netfilter/nf_conntrack_acct';
+
+// 32 hex digits for any IPv6 text form (conntrack prints the full form,
+// netifd the short one), so both compare as plain strings
+function hex6(a) {
+	let parts = split(a, '::'), head = parts[0] != '' ? split(parts[0], ':') : [],
+	    tail = (length(parts) > 1 && parts[1] != '') ? split(parts[1], ':') : [], out = '';
+	if (length(parts) > 1)
+		for (let i = length(head) + length(tail); i < 8; i++) push(head, '0');
+	for (let g in [ ...head, ...tail ])
+		out += substr('0000' + g, -4);
+	return lc(out);
+}
+
+function private4(a) {
+	let d = index(a, '.'), o0 = +substr(a, 0, d);
+	if (o0 == 10 || o0 == 127 || o0 == 0 || o0 >= 224) return true;
+	if (o0 != 172 && o0 != 192 && o0 != 169 && o0 != 100) return false;
+	let r = substr(a, d + 1), o1 = +substr(r, 0, index(r, '.'));
+	return (o0 == 172 && o1 >= 16 && o1 <= 31) ||
+		(o0 == 192 && o1 == 168) ||
+		(o0 == 169 && o1 == 254) ||
+		(o0 == 100 && o1 >= 64 && o1 <= 127);   // carrier-grade NAT
+}
+
+function private6(h) {
+	let p = substr(h, 0, 2);
+	return h == '00000000000000000000000000000001' || h == '00000000000000000000000000000000' ||
+		p == 'fc' || p == 'fd' || p == 'ff' || substr(h, 0, 3) == 'fe8';
+}
+
+// this router's own addresses and the IPv6 prefixes it hands to the LAN
+function own_addresses() {
+	let own = {}, prefixes = [], u = connect(), dump = u ? u.call('network.interface', 'dump') : null;
+	for (let i in dump?.interface ?? []) {
+		for (let a in i['ipv4-address'] ?? []) own[a.address] = true;
+		for (let a in i['ipv6-address'] ?? []) own[hex6(a.address)] = true;
+		for (let p in [ ...(i['ipv6-prefix-assignment'] ?? []), ...(i['ipv6-prefix'] ?? []) ])
+			push(prefixes, substr(hex6(p.address), 0, int(min(p.mask, 64) / 4)));
+	}
+	u?.disconnect();
+	return { own, prefixes };
+}
+
+function is_local(a, v6, me) {
+	if (!v6) return me.own[a] || private4(a);
+	if (me.own[a] || private6(a)) return true;
+	for (let p in me.prefixes)
+		if (length(p) && substr(a, 0, length(p)) == p) return true;
+	return false;
+}
+
+function flows() {
+	let acct = trim(readfile(ACCT) ?? '0') == '1';
+	let f = open(CONNTRACK, 'r');
+	if (!f)
+		return { error: 'no-conntrack', acct, flows: [], connections: 0 };
+
+	let me = own_addresses(), by = {}, conns = 0, local = {};
+	let loc = (a, v6) => (local[a] ??= !!is_local(a, v6, me));
+	// Plain index/substr scanning (regexes cost ~10x more per line). The
+	// orig tuple comes first: its src/dst, and with accounting on its
+	// bytes= is the direction the connection was opened in; the next
+	// bytes= is the reply.
+	for (let line = f.read('line'); length(line); line = f.read('line')) {
+		let i = index(line, ' src=');
+		if (i < 0) continue;
+		let r = substr(line, i + 5), sp = index(r, ' ');
+		let os = substr(r, 0, sp);
+		r = substr(r, sp + 1);
+		if (substr(r, 0, 4) != 'dst=') continue;
+		sp = index(r, ' ');
+		let od = substr(r, 4, sp - 4), ob = 0, rb = 0;
+		let v6 = substr(line, 0, 4) == 'ipv6';
+		if (acct && (i = index(r, ' bytes=')) >= 0) {
+			r = substr(r, i + 7); sp = index(r, ' ');
+			ob = +substr(r, 0, sp);
+			if ((i = index(r, ' bytes=')) >= 0) {
+				r = substr(r, i + 7); sp = index(r, ' ');
+				rb = +(sp < 0 ? r : substr(r, 0, sp));
+			}
+		}
+		if (v6) { os = hex6(os); od = hex6(od); }
+
+		// opened from here to the Internet: sent = orig bytes; opened from the
+		// Internet (port forward, VPN): received = orig bytes
+		let remote, up, down;
+		if (!loc(od, v6)) { remote = od; up = ob; down = rb; }
+		else if (!loc(os, v6)) { remote = os; up = rb; down = ob; }
+		else continue;
+
+		let e = by[remote] ??= [ remote, 0, 0, 0 ];
+		e[1] += up; e[2] += down; e[3]++;
+		conns++;
+	}
+	f.close();
+
+	let list = values(by);
+	if (length(list) > MAX_FLOWS) {
+		// keep the busiest: sorting plain numbers is far cheaper than
+		// sorting the entries with a script comparator
+		let tot = sort(map(list, (e) => e[1] + e[2])), cut = tot[length(tot) - MAX_FLOWS], keep = [];
+		for (let e in list)
+			if (e[1] + e[2] > cut || (e[1] + e[2] == cut && length(keep) < MAX_FLOWS)) push(keep, e);
+		list = length(keep) > MAX_FLOWS ? slice(keep, 0, MAX_FLOWS) : keep;
+	}
+	return { acct, connections: conns, flows: list };
+}
+
+return {
+	'uniwrt.traffic': {
+		flows: { call: flows }
+	}
+};

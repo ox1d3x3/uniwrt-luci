@@ -17,6 +17,7 @@ on:
     tags: ['v*']
     paths:
       - 'luci-theme-uniwrt/**'
+      - 'luci-theme-uniwrt-full/**'
       - '.github/workflows/build.yml'
       - 'qa-static.sh'
       - 'uniwrt-apply.sh'
@@ -26,6 +27,7 @@ on:
   pull_request:
     paths:
       - 'luci-theme-uniwrt/**'
+      - 'luci-theme-uniwrt-full/**'
       - '.github/workflows/build.yml'
       - 'qa-static.sh'
       - 'uniwrt-apply.sh'
@@ -88,6 +90,14 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Build the country database (DB-IP, CC BY 4.0)
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            python3 scripts/make-geo.py luci-theme-uniwrt-full/htdocs/luci-static/uniwrt/geo/geo.bin.gz && break
+            [ "$i" = 3 ] && exit 1; sleep 20
+          done
+
       - name: Build package with OpenWrt SDK
         # Select the locales explicitly before compiling; the generic SDK action
         # does not expose a way to enable CONFIG_LUCI_LANG_*.
@@ -113,6 +123,9 @@ jobs:
           test "${#i18n_ipks[@]}" -eq 2   # zh-cn, es
           sh scripts/make-standalone.sh "$theme_ipk" dist/luci-theme-uniwrt-standalone.tar.gz "${i18n_ipks[@]}"
           tar -tzvf dist/luci-theme-uniwrt-standalone.tar.gz
+          full_ipk="$(find dist -maxdepth 1 -name "${PACKAGE}-full_*.ipk" | head -n1)"
+          sh scripts/make-standalone.sh --addon "$full_ipk" dist/luci-theme-uniwrt-full.tar.gz
+          tar -tzvf dist/luci-theme-uniwrt-full.tar.gz
 
       - name: Upload package artifact
         uses: actions/upload-artifact@v4
@@ -152,13 +165,13 @@ jobs:
           set -euo pipefail
           for v in BUSYBOX UCI_BIN APK_BIN; do test -x "${!v:-}" || { echo "::error::$v not built"; exit 1; }; done
           "$BUSYBOX" 2>&1 | head -n1 || true
-          PKG_APK="$(find artifacts -name 'luci-theme-uniwrt-*.apk' | head -n1)"
+          PKG_APK="$(find artifacts -name 'luci-theme-uniwrt-[0-9]*.apk' | head -n1)"
           export LANG_APK="$(find artifacts -name 'luci-i18n-uniwrt-zh-cn-*.apk' | head -n1)"
           test -n "$LANG_APK" && test -n "$PKG_APK"
-          PKG_APK="$PKG_APK" bash tests/test-apply.sh artifacts/luci-theme-uniwrt-standalone.tar.gz
+          PKG_APK="$PKG_APK" bash tests/test-apply.sh artifacts/luci-theme-uniwrt-standalone.tar.gz artifacts/luci-theme-uniwrt-full.tar.gz
 
       - name: Test with stock BusyBox and the uci stub
-        run: env -u BUSYBOX -u BUSYBOX_LINKS -u UCI_BIN -u APK_BIN bash tests/test-apply.sh artifacts/luci-theme-uniwrt-standalone.tar.gz
+        run: env -u BUSYBOX -u BUSYBOX_LINKS -u UCI_BIN -u APK_BIN bash tests/test-apply.sh artifacts/luci-theme-uniwrt-standalone.tar.gz artifacts/luci-theme-uniwrt-full.tar.gz
 
   release:
     name: Publish GitHub release
@@ -182,7 +195,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p release
-          find artifacts -type f \( -name '*.ipk' -o -name '*.apk' -o -name '*-standalone.tar.gz' \) -print -exec cp -v {} release/ \;
+          find artifacts -type f \( -name '*.ipk' -o -name '*.apk' -o -name '*-standalone.tar.gz' -o -name 'luci-theme-uniwrt-full.tar.gz' \) -print -exec cp -v {} release/ \;
+          test -f release/luci-theme-uniwrt-full.tar.gz || {
+            echo "::error::Full edition add-on missing"; exit 1; }
           test -f release/luci-theme-uniwrt-standalone.tar.gz || {
             echo "::error::Standalone archive missing"; exit 1; }
           cp -v uniwrt-apply.sh release/
@@ -233,6 +248,10 @@ jobs:
           wget -T 20 -O /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releases/latest/download/uniwrt-apply.sh && sh /tmp/uniwrt-apply.sh
           ```
 
+          In a terminal it shows a menu: pick the **Standard** edition (recommended, light on any
+          router) or the **Full** edition (adds the Traffic Map; best on 2+ cores and 128 MB+ RAM).
+          Non-interactive: add `--standard` or `--full`.
+
           The standalone install is not registered as a package, so **Attended Sysupgrade keeps working**,
           and the theme is carried into the new firmware when *Keep settings* is on. Run the same
           line again to update; `sh /tmp/uniwrt-apply.sh --uninstall` removes it.
@@ -243,14 +262,16 @@ jobs:
 
           | OpenWrt version | Package manager | Asset |
           |---:|:---:|:---|
-          | 25.12.x and newer | apk | `luci-theme-uniwrt-*.apk` |
+          | 25.12.x and newer | apk | `luci-theme-uniwrt-<version>-r1.apk` |
           | 24.10.x | opkg | `luci-theme-uniwrt_*-r1_all.ipk` |
           | 23.05.x | opkg | `luci-theme-uniwrt_*_all.ipk` (no `-r1`) |
 
           ```sh
-          apk add --allow-untrusted ./luci-theme-uniwrt-*.apk  # 25.12+
+          apk add --allow-untrusted ./luci-theme-uniwrt-[0-9]*.apk  # 25.12+
           opkg install ./luci-theme-uniwrt_*_all.ipk  # 23.05 / 24.10
           ```
+
+          Full edition: also install `luci-theme-uniwrt-full` from the same release (`.apk` / `.ipk`).
 
           Translations are separate packages: `luci-i18n-uniwrt-zh-cn` (简体中文) and `luci-i18n-uniwrt-es` (Español). Install the one you need next to the theme, e.g. `apk add --allow-untrusted ./luci-i18n-uniwrt-es-*.apk`, or for 23.05 / 24.10 the `.ipk` named for your OpenWrt release.
 

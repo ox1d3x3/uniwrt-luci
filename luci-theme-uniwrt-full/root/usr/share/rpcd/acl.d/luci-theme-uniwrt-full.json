@@ -1,0 +1,11 @@
+{
+	"luci-theme-uniwrt-full": {
+		"description": "Grant access to the UniWRT Traffic Map (live traffic per country)",
+		"read": {
+			"uci": [ "uniwrt", "system" ],
+			"ubus": {
+				"uniwrt.traffic": [ "flows" ]
+			}
+		}
+	}
+}

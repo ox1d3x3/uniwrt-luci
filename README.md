@@ -25,7 +25,7 @@ Icon sidebar · live dashboard · network map · light, dark and auto modes · o
 
 ### Quick install
 
-Run on your router over SSH — installs or updates to the latest release ([standalone](#standalone-install-recommended), so firmware upgrades keep working):
+Run on your router over SSH — installs or updates to the latest release ([standalone](#standalone-install-recommended), so firmware upgrades keep working). It shows your router's details and asks which [edition](#editions-standard-and-full) to install:
 
 ```sh
 wget -T 20 -O /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releases/latest/download/uniwrt-apply.sh && sh /tmp/uniwrt-apply.sh
@@ -65,6 +65,14 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
   <tr>
     <td align="center"><sub><b>Standard LuCI pages, fully styled</b></sub></td>
     <td align="center"><sub><b>Theme settings</b></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/traffic-map.png" alt="Traffic Map: a world map of where internet traffic goes, by country"></td>
+    <td width="50%"><img src="docs/screenshots/traffic-map-light.png" alt="Traffic Map in light mode"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Traffic Map (Full edition)</b></sub></td>
+    <td align="center"><sub><b>Traffic Map, light mode</b></sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/login.png" alt="Login page"></td>
@@ -107,6 +115,13 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 - Disconnect a Wi-Fi device, or block it from every Wi-Fi network of the router (saved in the standard Wi-Fi MAC filter, so it survives restarts). Blocked devices are listed at the top of the map, where they can be allowed again
 - Built for low-end routers: one small batched request per refresh, nothing polled when the page is closed or the tab is in the background, all drawing done in your browser
 
+**Traffic Map** — Full edition
+- World map of where this router's internet traffic goes right now: countries light up by how much they carry, with animated arcs from your country to the busiest ones
+- Live download and upload, countries, connections, and a table of the top countries with speed, data transferred and connection count
+- The router only reads its connection table, only while the page is open; the country lookup, the map and the animation all run in your browser. No address ever leaves your network
+- Country data: [IP Geolocation by DB-IP](https://db-ip.com) (CC BY 4.0), refreshed with every release; map: Natural Earth (public domain)
+- On an access point the main router handles internet traffic, so the map stays mostly empty there
+
 **Appearance**
 - Light, dark, or automatic (follows your operating system), switchable from the header
 - Separate accent colours for light and dark mode
@@ -118,11 +133,11 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 - **Upgrade all** button on *System → Software → Updates* (OpenWrt 25.12+, apk): upgrades every package with an update in one go, with the package count and a confirmation first. It runs the page's own `apk upgrade` helper. With opkg (23.05 / 24.10) it is not offered, because OpenWrt warns that upgrading every package there can break a router.
 
 **Under the hood**
-- Live status bar in the header: CPU, memory, throughput and uptime
+- Live status bar in the header: an **Internet light** (green when the router can reach the internet, red when it cannot), CPU, memory, throughput and uptime. The light reuses its last answer across pages and also shows on the Network Map's router
 - Every stock LuCI component styled — tables, tabs, dialogs, tooltips, badges, progress bars, validation states — with checkboxes rendered as switches
 - Settings stored in UCI (`/etc/config/uniwrt`) and kept across upgrades
 - Architecture-independent `.ipk` and `.apk` packages
-- Fully self-contained: no web fonts, no CDNs, no telemetry. The only outside traffic is the Internet check, and only when you press it
+- Fully self-contained: no web fonts, no CDNs, no telemetry. The only outside traffic is the Internet light (one ping to `1.1.1.1`, or `8.8.8.8` if that fails, every 30 seconds while LuCI is open in a visible tab — it can be switched off) and the Internet check when you press it
 
 ---
 
@@ -137,6 +152,19 @@ There are two ways to install UniWRT. Both install exactly the same files — th
 | Update | Run the script again | `apk add` / `opkg install` the new file |
 | Uninstall | `sh uniwrt-apply.sh --uninstall` | `apk del` / `opkg remove` |
 
+### Editions: Standard and Full
+
+| | Standard (recommended) | Full |
+|---|---|---|
+| Dashboard, Network Map, live header, themes, settings | ✅ | ✅ |
+| Traffic Map (countries on a world map) | — | ✅ |
+| Extra flash | — | about 1.5 MB |
+| Best for | any router | 2+ CPU cores and 128 MB+ RAM, routing your internet connection |
+
+Run in a terminal, the installer shows the router's model, OpenWrt version, CPU cores, RAM and free flash, then a menu: **1** Standard, **2** Full, **3** Remove, **4** Status, **0** Exit. It warns when Full is a poor fit (a single-core or small-RAM router, or an access point, where the Traffic Map would stay empty). Updates keep the edition you picked; run the installer again to switch, and switching back to Standard removes the Full files.
+
+The Full edition turns on per-connection byte counting (`net.netfilter.nf_conntrack_acct=1`), which the Traffic Map needs.
+
 ### Standalone install (recommended)
 
 Paste this one line into an SSH session on the router. Works on OpenWrt 23.05, 24.10 and 25.12:
@@ -149,10 +177,11 @@ It fetches the installer from the latest release, which then downloads the theme
 
 | Command | What it does |
 |---|---|
-| `sh uniwrt-apply.sh` | Install, or update to the latest release, and make UniWRT the active theme |
+| `sh uniwrt-apply.sh` | In a terminal: show the menu. Otherwise install, or update to the latest release, and make UniWRT the active theme |
+| `sh uniwrt-apply.sh --standard` / `--full` | Install or update that edition without the menu |
 | `sh uniwrt-apply.sh --keep-theme` | Update UniWRT's files but leave LuCI on whichever theme it is using |
 | `sh uniwrt-apply.sh --version v2.0.39` | Install a specific release |
-| `sh uniwrt-apply.sh --file /tmp/luci-theme-uniwrt-standalone.tar.gz` | Install from a downloaded archive (no internet needed on the router) |
+| `sh uniwrt-apply.sh --file /tmp/luci-theme-uniwrt-standalone.tar.gz` | Install from a downloaded archive (no internet needed on the router). For `--full`, put `luci-theme-uniwrt-full.tar.gz` from the same release next to it |
 | `sh uniwrt-apply.sh --status` | Show the installed version, how it is installed, and check that every file is present |
 | `sh uniwrt-apply.sh --uninstall` | Remove UniWRT and switch LuCI back to Bootstrap |
 
@@ -177,11 +206,13 @@ Download the package for your OpenWrt release from the [latest release](https://
 
 ```sh
 # OpenWrt 25.12 and newer
-apk add --allow-untrusted /tmp/luci-theme-uniwrt-*.apk
+apk add --allow-untrusted /tmp/luci-theme-uniwrt-[0-9]*.apk
 
 # OpenWrt 23.05 / 24.10
 opkg install /tmp/luci-theme-uniwrt_*_all.ipk
 ```
+
+For the **Full edition**, also install `luci-theme-uniwrt-full` from the same release (`luci-theme-uniwrt-full-<version>-r1.apk`, or `luci-theme-uniwrt-full_<version>…_all.ipk`).
 
 Not sure which you have? Run `command -v apk` on the router — if it prints a path, use the `.apk`. `--allow-untrusted` is needed because the package comes from GitHub rather than a signed OpenWrt feed.
 
@@ -221,6 +252,7 @@ Open *System → UniWRT Theme* in the web interface, or edit `/etc/config/uniwrt
 | `font_size` | `13` · `14` · `16` · `18` | `14` | Base font size in pixels |
 | `status_bar` | `0` · `1` | `1` | Show the live status bar in the header |
 | `overview` | `0` · `1` | `1` | Show the UniWRT dashboard in the menu |
+| `internet_light` | `0` · `1` | `1` | Green/red Internet light in the header (pings `1.1.1.1` every 30 s while LuCI is open) |
 | `rail_collapsed` | `0` · `1` | `0` | Start with the sidebar collapsed on desktop |
 | `menu_expanded` | `0` · `1` | `0` | Open one section at a time (0), or start with all sections open and toggle each independently (1) |
 | `netmap_interval` | `3` – `60` | `5` | Seconds between Network Map refreshes while the map is open |

@@ -275,6 +275,13 @@ html[data-theme="dark"]  .u-ico-dark { display: block; }
 .u-chip[data-level="crit"]   { color: var(--u-crit); }
 .u-chip[data-level="active"] { color: var(--u-accent); }
 .u-chip[data-level="busy"]   { color: var(--u-accent); }
+.u-inet .u-inet-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--u-text-3); flex: 0 0 auto; transition: background-color .4s var(--u-ease); }
+.u-inet[data-state="up"] .u-inet-dot   { background: var(--u-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--u-ok) 22%, transparent); }
+.u-inet[data-state="down"] .u-inet-dot { background: var(--u-crit); box-shadow: 0 0 0 3px color-mix(in srgb, var(--u-crit) 22%, transparent); }
+.u-inet[data-state="down"] { color: var(--u-crit); }
+.u-nm-router { position: relative; }
+.u-nm-live { position: absolute; top: 10px; right: 10px; display: flex; }
+.u-nm-live[data-state="off"] { display: none; }
 
 /* LuCI system indicators (ui.showIndicator -> #indicators): the clickable
    "Unsaved Changes" badge, poll Refreshing/Paused, etc. Styled to match the

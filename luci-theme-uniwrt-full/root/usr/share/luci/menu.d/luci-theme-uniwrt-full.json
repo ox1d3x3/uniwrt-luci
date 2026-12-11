@@ -1,0 +1,12 @@
+{
+	"admin/uniwrt-trafficmap": {
+		"order": 7,
+		"action": {
+			"type": "view",
+			"path": "uniwrt/trafficmap"
+		},
+		"depends": {
+			"acl": [ "luci-theme-uniwrt-full" ]
+		}
+	}
+}
