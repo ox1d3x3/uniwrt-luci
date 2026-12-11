@@ -57,6 +57,7 @@ return baseclass.extend({
 			try { sessionStorage.setItem('uniwrt-cores', n); } catch (e) {}
 			return n;
 		});
+		this.knownCores = known;
 		this.cores.then(function(n) { self.numCores = n; });
 		this.setup();
 	},
@@ -113,12 +114,23 @@ return baseclass.extend({
 		this.tick();
 		/* use LuCI's poll loop instead of setInterval so it batches with the
 		   framework's polling; tick() itself skips while the tab is hidden */
-		var self = this;
+		/* Start straight away, as LuCI's own loop expects: starting it later,
+		   after LuCI has set up its header indicators, would add a
+		   "Refreshing" badge. The pace is the remembered one (or 5 s on the
+		   very first page), switched once the core count is known; the new
+		   task is added before the old one goes, so the loop never stops. */
+		var self = this, task = L.bind(this.tick, this);
+		this.every = this.knownCores ? this.interval(this.knownCores) : 5;
+		try { window.__uniwrtEvery = this.every; } catch (e) {}
+		poll.add(task, this.every);
+		poll.start();
 		this.cores.then(function(n) {
-			self.every = self.interval(n);
-			try { window.__uniwrtEvery = self.every; } catch (e) {}
-			poll.add(L.bind(self.tick, self), self.every);
-			poll.start();
+			var every = self.interval(n);
+			if (every === self.every) return;
+			poll.add(L.bind(self.tick, self), every);
+			poll.remove(task);
+			self.every = every;
+			try { window.__uniwrtEvery = every; } catch (e) {}
 		});
 	},
 

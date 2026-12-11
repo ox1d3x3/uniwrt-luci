@@ -1046,6 +1046,8 @@ hr { border: 0; border-top: 1px solid var(--u-line); margin: 18px 0; }
 .u-ov-top-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--u-ok), var(--u-accent)); transform-origin: left; transition: transform 1.2s cubic-bezier(.22, .61, .36, 1); }
 /* five-minute throughput graph */
 .u-tp-graph { position: relative; height: 84px; margin-top: 14px; overflow: hidden; }
+/* when the Clients card next to it is taller, the graph takes the spare height */
+.u-ov-live > .u-card > .u-tp-graph { flex: 1 1 84px; height: auto; min-height: 84px; max-height: 260px; }
 .u-tp-roll { display: block; width: 100%; height: 100%; overflow: visible; will-change: transform; }
 .u-tp-grid { stroke: var(--u-line); stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
 .u-tp-area-rx { fill: var(--u-ok); fill-opacity: .14; }
