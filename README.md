@@ -39,6 +39,13 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ---
 
+## What's new
+
+- **v2.0.61 — smarter installer.** The installer now tells a main router from an access point, recommends Standard or Full for your router with the reason, checks free flash first, and has an **Advanced** menu for package installs, specific versions and keeping your current theme.
+- **v2.0.60 — Full edition and Traffic Map.** A new optional [Full edition](#editions-standard-and-full) adds the Traffic Map: where your internet traffic goes, by country, live on a world map. Plus the **Internet light** in the header (green online, red offline) and the installer menu.
+
+Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releases) page.
+
 ## Screenshots
 
 <table>
@@ -161,7 +168,18 @@ There are two ways to install UniWRT. Both install exactly the same files — th
 | Extra flash | — | about 1.5 MB |
 | Best for | any router | 2+ CPU cores and 128 MB+ RAM, routing your internet connection |
 
-Run in a terminal, the installer shows the router's model, OpenWrt version, CPU cores, RAM and free flash, then a menu: **1** Standard, **2** Full, **3** Remove, **4** Status, **0** Exit. It warns when Full is a poor fit (a single-core or small-RAM router, or an access point, where the Traffic Map would stay empty). Updates keep the edition you picked; run the installer again to switch, and switching back to Standard removes the Full files.
+Run in a terminal, the installer looks at the router first: model, OpenWrt version, CPU cores, RAM, free flash, what is installed, and whether this box is the **main router** (its internet route leaves through a NAT/masquerading firewall zone) or an **access point** behind another router. It then recommends an edition and says why in one line — Full on a main router with 2+ cores and enough RAM and flash, Standard everywhere else — and warns when Full is a poor fit.
+
+```
+  1) Install Standard edition
+  2) Install Full edition  (recommended)
+  3) Advanced — package install, a specific version, keep current theme
+  4) Status — check the installed files
+  5) Remove UniWRT
+  0) Exit
+```
+
+**Advanced** covers everything else: install as an apk/opkg package (downloaded and checksum-verified for your OpenWrt version), install or roll back to a specific version, or install without switching the active theme. Each asks which edition. Updates keep the edition you picked; switching back to Standard removes the Full files. The installer refuses before changing anything if the files would not fit in the free flash.
 
 The Full edition turns on per-connection byte counting (`net.netfilter.nf_conntrack_acct=1`), which the Traffic Map needs.
 
@@ -179,6 +197,7 @@ It fetches the installer from the latest release, which then downloads the theme
 |---|---|
 | `sh uniwrt-apply.sh` | In a terminal: show the menu. Otherwise install, or update to the latest release, and make UniWRT the active theme |
 | `sh uniwrt-apply.sh --standard` / `--full` | Install or update that edition without the menu |
+| `sh uniwrt-apply.sh --package [--full]` | Install as an apk/opkg package instead (downloads the right files for your OpenWrt version) |
 | `sh uniwrt-apply.sh --keep-theme` | Update UniWRT's files but leave LuCI on whichever theme it is using |
 | `sh uniwrt-apply.sh --version v2.0.39` | Install a specific release |
 | `sh uniwrt-apply.sh --file /tmp/luci-theme-uniwrt-standalone.tar.gz` | Install from a downloaded archive (no internet needed on the router). For `--full`, put `luci-theme-uniwrt-full.tar.gz` from the same release next to it |
