@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.0.63 — smoother Live Throughput graph.** The graph fills the whole box from the moment the Overview opens, with no empty strip on the left, and scrolls smoothly while its history builds up.
 - **v2.0.62 — fixes.** Pages from other LuCI apps that use LuCI's standard theme colours, such as luci-mod-dashboard, now follow UniWRT's dark mode, and the Traffic Map has proper spacing between the map and the table.
 - **v2.0.61 — smarter installer.** The installer now tells a main router from an access point, recommends Standard or Full for your router with the reason, checks free flash first, and has an **Advanced** menu for package installs, specific versions and keeping your current theme.
 - **v2.0.60 — Full edition and Traffic Map.** A new optional [Full edition](#editions-standard-and-full) adds the Traffic Map: where your internet traffic goes, by country, live on a world map. Plus the **Internet light** in the header (green online, red offline) and the installer menu.
