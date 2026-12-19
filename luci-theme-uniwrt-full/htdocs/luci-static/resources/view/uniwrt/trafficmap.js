@@ -134,7 +134,7 @@ var CSS = [
 	'.u-tm-stats .u-card{margin:0}',
 	'.u-tm-stat{font-size:22px;font-weight:600;color:var(--u-text);font-variant-numeric:tabular-nums}',
 	'.u-tm-lbl{font-size:12px;color:var(--u-text-3);text-transform:uppercase;letter-spacing:.04em;margin-bottom:6px}',
-	'.u-tm-map{position:relative;padding:8px}',
+	'.u-tm-map{position:relative;padding:8px;margin:0 0 14px}',
 	'.u-tm-map svg{display:block;width:100%;height:auto}',
 	'.u-tm-land{fill:var(--u-surface-2);stroke:var(--u-line);stroke-width:.4;transition:fill .8s var(--u-ease,ease)}',
 	'.u-tm-land.on{fill:var(--u-accent)}',
