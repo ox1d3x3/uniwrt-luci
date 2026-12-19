@@ -96,12 +96,25 @@ chmod +x "$OUT/uci"
 # --- apk-tools ------------------------------------------------------------------
 APKREV="$(sed -n 's/^PKG_SOURCE_VERSION:=//p' openwrt/package/system/apk/Makefile)"
 if [ ! -d apk-tools ]; then
-	git init -q apk-tools
-	# OpenWrt pins a commit from Alpine's GitLab; the GitHub mirror can lag behind it
-	APKURL="$(sed -n 's/^PKG_SOURCE_URL[:]*=//p' openwrt/package/system/apk/Makefile)"
-	git -C apk-tools fetch -q --depth 1 "${APKURL:-https://gitlab.alpinelinux.org/alpine/apk-tools.git}" "$APKREV" \
-		|| git -C apk-tools fetch -q --depth 1 https://github.com/alpinelinux/apk-tools.git "$APKREV"
-	git -C apk-tools checkout -q FETCH_HEAD
+	# OpenWrt pins a commit from Alpine's GitLab, which turns automated clients
+	# away and whose GitHub mirror can lag. OpenWrt's own source mirror keeps
+	# the exact tarball, checked against the Makefile's PKG_MIRROR_HASH.
+	mk=openwrt/package/system/apk/Makefile
+	APKNAME="$(sed -n 's/^PKG_NAME:=//p' "$mk")-$(sed -n 's/^PKG_VERSION:=//p' "$mk")"
+	APKHASH="$(sed -n 's/^PKG_MIRROR_HASH:=//p' "$mk")"
+	got=""
+	for ext in tar.zst tar.xz tar.gz; do
+		if curl -fsSL -o "apk-src.$ext" "https://sources.openwrt.org/$APKNAME.$ext" \
+			&& echo "$APKHASH  apk-src.$ext" | sha256sum -c - >/dev/null 2>&1; then got="apk-src.$ext"; break; fi
+		rm -f "apk-src.$ext"
+	done
+	if [ -n "$got" ]; then
+		mkdir -p apk-tools && tar -xaf "$got" -C apk-tools --strip-components=1
+	else
+		git init -q apk-tools
+		git -C apk-tools fetch -q --depth 1 https://github.com/alpinelinux/apk-tools.git "$APKREV"
+		git -C apk-tools checkout -q FETCH_HEAD
+	fi
 fi
 log "building apk-tools ${APKREV:0:10}"
 ( cd apk-tools && meson setup b -Dlua=disabled -Ddocs=disabled -Dhelp=disabled -Dtests=disabled -Durl_backend=wget -Ddefault_library=static >/dev/null \
