@@ -101,7 +101,7 @@
     (function(){var d=document.getElementById('u-dark'),h=document.documentElement,q;
       function s(){var m=d.media;h.setAttribute('data-darkmode',m=='all'||(m!='not all'&&matchMedia(m).matches)?'true':'false');}
       s();try{q=matchMedia('(prefers-color-scheme: dark)');q.addEventListener('change',s);}catch(e){}
-      try{new MutationObserver(s).observe(d,{attributes:true,attributeFilter:['media']});}catch(e){}})();
+      try{new MutationObserver(s).observe(d,{attributes:true,attributeFilter:['media']});}catch(e){} })();
   </script>
   <style>
     :root{
