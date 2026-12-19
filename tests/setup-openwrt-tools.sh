@@ -97,7 +97,10 @@ chmod +x "$OUT/uci"
 APKREV="$(sed -n 's/^PKG_SOURCE_VERSION:=//p' openwrt/package/system/apk/Makefile)"
 if [ ! -d apk-tools ]; then
 	git init -q apk-tools
-	git -C apk-tools fetch -q --depth 1 https://github.com/alpinelinux/apk-tools.git "$APKREV"
+	# OpenWrt pins a commit from Alpine's GitLab; the GitHub mirror can lag behind it
+	APKURL="$(sed -n 's/^PKG_SOURCE_URL[:]*=//p' openwrt/package/system/apk/Makefile)"
+	git -C apk-tools fetch -q --depth 1 "${APKURL:-https://gitlab.alpinelinux.org/alpine/apk-tools.git}" "$APKREV" \
+		|| git -C apk-tools fetch -q --depth 1 https://github.com/alpinelinux/apk-tools.git "$APKREV"
 	git -C apk-tools checkout -q FETCH_HEAD
 fi
 log "building apk-tools ${APKREV:0:10}"
