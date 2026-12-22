@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.0.65 — data usage on the Network Map.** See how much each device downloaded and uploaded, the total through your router, and facts such as the biggest user and weak Wi-Fi signals.
 - **v2.0.64 — update from the dashboard.** UniWRT tells you when a new version is out and [updates itself with one click](#updating-from-luci-ota), the way you installed it. Risky updates are refused with the reason. Also: safer installs that put the old version back if copying fails.
 - **v2.0.63 — smoother Live Throughput graph.** The graph fills the whole box from the moment the Overview opens, with no empty strip on the left, and scrolls smoothly while its history builds up.
 - **v2.0.62 — fixes.** Pages from other LuCI apps that use LuCI's standard theme colours, such as luci-mod-dashboard, now follow UniWRT's dark mode, and the Traffic Map has proper spacing between the map and the table.
@@ -67,6 +68,14 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
   <tr>
     <td align="center"><sub><b>Network Map</b></sub></td>
     <td align="center"><sub><b>Rename any device and pick its icon</b></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/network-usage.png" alt="Data used by each device, with totals and a summary"></td>
+    <td width="50%"><img src="docs/screenshots/network-usage-light.png" alt="Data used by device in light mode"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Data used by device</b></sub></td>
+    <td align="center"><sub><b>Data used by device, light mode</b></sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/config-page.png" alt="Firewall port forwards page with an unsaved-changes badge"></td>
@@ -127,6 +136,7 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
 **Network Map**
 - Live map of your network: Internet → router → each Wi-Fi network and the LAN → every connected device
 - Animated links show where traffic is flowing right now, with per-device speed, signal and connection time
+- **Data used by device**: download, upload and total for each device, biggest first, plus the total through the router and a summary (biggest user, busiest now, weak signals, last to join). Wi-Fi devices are counted since they last connected; wired devices since the router started, when they have a LAN port to themselves
 - Shows which LAN port each wired device is plugged into, and works on access points too: behind another router it shows that router as the uplink and looks up device IP addresses itself
 - Device types detected automatically: phones (including iPhones and Androids that hide their real address), tablets, laptops, computers, TVs, cameras, smart plugs, printers, NAS boxes, consoles and more
 - Tap any device to rename it or pick its icon (CCTV, TV, appliance, IoT, …); choices are saved on the router and kept across upgrades

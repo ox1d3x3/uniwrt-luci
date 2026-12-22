@@ -975,3 +975,80 @@ msgstr "Actualiza la edición y el tipo de instalación que tienes ahora y conse
 
 msgid "Check for updates"
 msgstr "Buscar actualizaciones"
+
+msgid "Data used by device"
+msgstr "Datos usados por dispositivo"
+
+msgid "Wi-Fi: since the device connected · wired: since the router started"
+msgstr "Wi-Fi: desde que se conectó el dispositivo · cable: desde que arrancó el router"
+
+msgid "At a glance"
+msgstr "De un vistazo"
+
+msgid "connected for %s"
+msgstr "conectado desde hace %s"
+
+msgid "since the router started"
+msgstr "desde que arrancó el router"
+
+msgid "since it connected"
+msgstr "desde que se conectó"
+
+msgid "Show fewer"
+msgstr "Mostrar menos"
+
+msgid "Show all %d"
+msgstr "Mostrar los %d"
+
+msgid "No usage figures yet."
+msgstr "Aún no hay datos de uso."
+
+msgid "Measured in total"
+msgstr "Total medido"
+
+msgid "Biggest user"
+msgstr "Mayor consumo"
+
+msgid "Busiest now"
+msgstr "Más activo ahora"
+
+msgid "All quiet"
+msgstr "Sin tráfico"
+
+msgid "Most uploaded"
+msgstr "Más subida"
+
+msgid "Connected longest"
+msgstr "Conectado más tiempo"
+
+msgid "Joined last"
+msgstr "Último en conectarse"
+
+msgid "%s ago"
+msgstr "hace %s"
+
+msgid "Weak Wi-Fi signal"
+msgstr "Señal Wi-Fi débil"
+
+msgid "None"
+msgstr "Ninguno"
+
+msgid "LAN ports in use"
+msgstr "Puertos LAN en uso"
+
+msgid "%d of %d"
+msgstr "%d de %d"
+
+msgid "Data through this access point"
+msgstr "Datos a través de este punto de acceso"
+
+msgid "Internet data used"
+msgstr "Datos de internet usados"
+
+msgid "Data used"
+msgstr "Datos usados"
+
+msgid "%d wired device shares a port, so its usage cannot be measured."
+msgid_plural "%d wired devices share a port, so their usage cannot be measured."
+msgstr[0] "%d dispositivo por cable comparte puerto, así que no se puede medir su uso."
+msgstr[1] "%d dispositivos por cable comparten puerto, así que no se puede medir su uso."

@@ -971,3 +971,79 @@ msgstr "按您当前的版本类型和安装方式进行更新，并保留您的
 
 msgid "Check for updates"
 msgstr "检查更新"
+
+msgid "Data used by device"
+msgstr "各设备数据用量"
+
+msgid "Wi-Fi: since the device connected · wired: since the router started"
+msgstr "Wi-Fi：自设备连接起 · 有线：自路由器启动起"
+
+msgid "At a glance"
+msgstr "概览"
+
+msgid "connected for %s"
+msgstr "已连接 %s"
+
+msgid "since the router started"
+msgstr "自路由器启动起"
+
+msgid "since it connected"
+msgstr "自连接起"
+
+msgid "Show fewer"
+msgstr "收起"
+
+msgid "Show all %d"
+msgstr "显示全部 %d 个"
+
+msgid "No usage figures yet."
+msgstr "尚无用量数据。"
+
+msgid "Measured in total"
+msgstr "统计总量"
+
+msgid "Biggest user"
+msgstr "用量最多"
+
+msgid "Busiest now"
+msgstr "当前最忙"
+
+msgid "All quiet"
+msgstr "无流量"
+
+msgid "Most uploaded"
+msgstr "上传最多"
+
+msgid "Connected longest"
+msgstr "连接最久"
+
+msgid "Joined last"
+msgstr "最近加入"
+
+msgid "%s ago"
+msgstr "%s 前"
+
+msgid "Weak Wi-Fi signal"
+msgstr "Wi-Fi 信号弱"
+
+msgid "None"
+msgstr "无"
+
+msgid "LAN ports in use"
+msgstr "使用中的 LAN 端口"
+
+msgid "%d of %d"
+msgstr "%d / %d"
+
+msgid "Data through this access point"
+msgstr "经过此接入点的数据"
+
+msgid "Internet data used"
+msgstr "已用互联网数据"
+
+msgid "Data used"
+msgstr "已用数据"
+
+msgid "%d wired device shares a port, so its usage cannot be measured."
+msgid_plural "%d wired devices share a port, so their usage cannot be measured."
+msgstr[0] "%d 个有线设备共用端口，无法统计其用量。"
