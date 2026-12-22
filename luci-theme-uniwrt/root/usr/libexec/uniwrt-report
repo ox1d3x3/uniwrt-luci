@@ -18,7 +18,9 @@ have() { command -v "$1" >/dev/null 2>&1; }
 hide_names() {
 	{
 		uci -q get system.@system[0].hostname
-		uci -q show wireless | sed -n "s/^[^=]*\.ssid='\(.*\)'$/\1/p"
+		# uci prints an apostrophe inside a value as '\''
+		{ uci -q show wireless; uci -q show dhcp; } \
+			| sed -n -e "s/'\\\\''/'/g" -e "s/^[^=]*\.\(ssid\|name\)='\(.*\)'$/\2/p"
 		awk '$4 != "*" { print $4 }' "$R/tmp/dhcp.leases"
 	} 2>/dev/null | awk 'length($0) > 2' | sort -u | sed -e 's/[][\\.*^$/]/\\&/g' -e 's/.*/s\/&\/<name>\/g/'
 }
@@ -70,9 +72,10 @@ report() {
 	echo; echo "[system log]  web interface, memory and storage only"
 	have logread && logread 2>/dev/null \
 		| grep -iE 'out of memory|oom|killed process|segfault|rpcd|uhttpd|ucode|uniwrt|jffs2|ubifs|squashfs|i/o error|watchdog|respawn|crash' \
-		| grep -viE 'login|password|session' | cut -c1-220 | tail -n 40
-	[ -s "$R/tmp/uniwrt-ota/log" ] && { echo; echo "[last update]"; tail -n 15 "$R/tmp/uniwrt-ota/log" | cut -c1-220; }
+		| grep -viE 'login|password|session' | tail -n 40 | redact | cut -c1-220
+	[ -s "$R/tmp/uniwrt-ota/log" ] && { echo; echo "[last update]"; tail -n 15 "$R/tmp/uniwrt-ota/log" | redact | cut -c1-220; }
 	return 0
 }
 
+# long log lines are redacted before they are cut, so no name is cut in half
 report 2>/dev/null | redact

@@ -57,7 +57,7 @@ case "$1" in
   add_list) echo "$2" >> "$db" ;;
   del_list) grep -v -x -F "$2" "$db" > "$db.n"; mv "$db.n" "$db" ;;
   delete)   grep -q "^$2=" "$db" || exit 1; grep -v "^$2=" "$db" > "$db.n"; mv "$db.n" "$db" ;;
-  show)     grep "^$2\." "$db" | sed "s/=\(.*\)/='\1'/" ;;
+  show)     grep "^$2\." "$db" | sed -e "s/'/'\\\\''/g" -e "s/=\(.*\)/='\1'/" ;;
   commit)   : ;;
 esac
 EOF

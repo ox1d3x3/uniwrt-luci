@@ -129,11 +129,17 @@ SECTION="20. Dev Logs: the router's part of the report"; echo "== 20. Dev Logs: 
 fresh_old 24.10.6
 mkdir -p "$UNIWRT_ROOT/tmp/sysinfo"; echo "Xiaomi Redmi Router AX6S" > "$UNIWRT_ROOT/tmp/sysinfo/model"
 echo "1700000000 aa:bb:cc:dd:ee:ff 192.168.1.23 Mahabubs-iPhone.home 01:aa" > "$UNIWRT_ROOT/tmp/dhcp.leases"
-uci_ set wireless.r0=wifi-iface; uci_ set wireless.r0.ssid='My/Wi*Fi [5G]'; uci_ set wireless.r0.key='topsecret123'; uci_ commit wireless
+: >> "$UNIWRT_ROOT/etc/config/wireless"; : >> "$UNIWRT_ROOT/etc/config/dhcp"     # the real uci only sets into files that exist
+uci_ set wireless.r0=wifi-iface; uci_ set wireless.r0.ssid='My/Wi*Fi [5G]'; uci_ set wireless.r0.key='topsecret123'
+uci_ set wireless.r1=wifi-iface; uci_ set wireless.r1.ssid="Zed's Place"; uci_ commit wireless
+uci_ set dhcp.h0=host; uci_ set dhcp.h0.name='Kitchen-Tablet'; uci_ commit dhcp
+check "test Wi-Fi name is stored" [ "$(uciget wireless.r1.ssid)" = "Zed's Place" ]
 for x in logread top; do [ -e "$BB/$x" ] && mv "$BB/$x" "$BB/$x.saved"; done
 cat > "$BB/logread" <<'EOF'
 #!/bin/sh
 echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash for 192.168.1.23 aa:bb:cc:dd:ee:ff fe80::1234:5678 on My/Wi*Fi [5G] by Mahabubs-iPhone.home"
+echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash on Zed's Place near Kitchen-Tablet"
+echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash $(printf '%0160d' 0) Kitchen-Tablet"
 echo "Tue Dec 22 10:00:01 2026 kern.err kernel: Out of memory: Killed process 12 (dnsmasq)"
 echo "Tue Dec 22 10:00:02 2026 daemon.err uhttpd[1]: luci: accepted login on / for root"
 echo "Tue Dec 22 10:00:03 2026 daemon.info dnsmasq: query private.example.com"
@@ -151,7 +157,7 @@ check "report names the model and versions" bash -c "grep -q 'model: Xiaomi Redm
 check "busiest programs by name" has "3% 12% pppd"
 check "kernel threads too" has "0% 1% [kworker]"
 check "memory problems are included" has "Out of memory"
-for x in 192.168.1.23 aa:bb:cc fe80:: Mahabubs-iPhone 'My/Wi*Fi' topsecret123 hunter2 me@isp private.example accepted; do check "not in the report: $x" hasnt "$x"; done
+for x in 192.168.1.23 aa:bb:cc fe80:: Mahabubs-iPhone 'My/Wi*Fi' "Zed's" Kitc topsecret123 hunter2 me@isp private.example accepted; do check "not in the report: $x" hasnt "$x"; done
 for x in logread top; do mv -f "$BB/$x" "$T/$x.stub"; [ -e "$BB/$x.saved" ] && mv "$BB/$x.saved" "$BB/$x"; done
 
 SECTION="18. update button: packages"; echo "== 18. update button: packages =="
