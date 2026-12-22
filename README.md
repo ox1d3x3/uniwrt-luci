@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.0.67 — Dev Logs.** See how fast and stable UniWRT runs on your router, and export a report to attach to an issue when something is slow or breaks. Recorded in your browser, so it adds no load on the router.
 - **v2.0.66 — updates on the home page.** A new Updates card shows UniWRT and OpenWrt versions side by side. The router checks for both every night at 12 am, warns you with the details, and lets you start the update with a click.
 - **v2.0.65 — data usage on the Network Map.** See how much each device downloaded and uploaded, the total through your router, and facts such as the biggest user and weak Wi-Fi signals.
 - **v2.0.64 — update from the dashboard.** UniWRT tells you when a new version is out and [updates itself with one click](#updating-from-luci-ota), the way you installed it. Risky updates are refused with the reason. Also: safer installs that put the old version back if copying fails.
@@ -111,6 +112,14 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
     <td align="center"><sub><b>OpenWrt update details</b></sub></td>
   </tr>
   <tr>
+    <td width="50%"><img src="docs/screenshots/devlogs.png" alt="Dev Logs with slowest pages, requests and errors"></td>
+    <td width="50%"><img src="docs/screenshots/devlogs-report.png" alt="Report preview before downloading it"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Dev Logs</b></sub></td>
+    <td align="center"><sub><b>The report is shown before you share it</b></sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/screenshots/login.png" alt="Login page"></td>
     <td width="50%"><img src="docs/screenshots/mobile.png" alt="Dashboard and menu on a phone"></td>
   </tr>
@@ -173,6 +182,11 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
 - Detects how UniWRT is installed (standalone or package, Standard or Full, which translations) and updates exactly that; your settings and chosen theme stay as they are
 - Checks first whether the update is safe on this router, and refuses with the reason if it is not
 - Nothing installs without your click, and the check can be switched off
+
+**Dev Logs** — *System → UniWRT Dev Logs*
+- Slowest pages and requests, freezes, errors and router load, recorded in your browser while you use LuCI
+- A short speed test, and detailed recording (every request, frame rate, memory) that stops by itself after 24 hours
+- One-click report with a snapshot of the router, shown in full before you download it. Nothing is sent anywhere
 
 **Software page**
 - **Upgrade all** button on *System → Software → Updates* (OpenWrt 25.12+, apk): upgrades every package with an update in one go, with the package count and a confirmation first. It runs the page's own `apk upgrade` helper. With opkg (23.05 / 24.10) it is not offered, because OpenWrt warns that upgrading every package there can break a router.
@@ -277,6 +291,16 @@ The installer adds one line to the router's scheduled tasks (`/etc/crontabs/root
 
 UniWRT never flashes firmware itself. For an OpenWrt update it checks that a firmware for your model exists, that UniWRT is tested with that OpenWrt series and is installed standalone, and then hands over to OpenWrt's own **Attended Sysupgrade**, which builds the firmware with your packages and asks before installing. Snapshot builds have no version number to compare, so they are not checked.
 
+### Reporting a slow or unstable router
+
+1. Open *System → UniWRT Dev Logs*. If the problem comes and goes, press **Record in detail for 24 hours** and use LuCI as usual until it happens.
+2. Press **Create report**, read through it, and press **Download**.
+3. Press **Open issue page** and drop the file into the form.
+
+Recording happens in the browser and stays there: totals per page and request, errors, and anything slow. It never contains what a request returned. For the report, the router adds its model, versions, load, memory, storage, UniWRT settings, installed LuCI apps, the names of the busiest programs, and log lines about the web interface, memory and storage. Addresses, Wi-Fi names, device names and the hostname are replaced on the router, before anything reaches the browser. GitHub issues are public, so please look through the file before attaching it.
+
+LuCI does nothing while no page is open, and neither does Dev Logs: it is not a background service on the router.
+
 ### Package install
 
 Download the package for your OpenWrt release from the [latest release](https://github.com/ox1d3x3/uniwrt-luci/releases/latest), copy it to the router (for example to `/tmp`), then install it:
@@ -336,6 +360,7 @@ Open *System → UniWRT Theme* in the web interface, or edit `/etc/config/uniwrt
 | `status_bar` | `0` · `1` | `1` | Show the live status bar in the header |
 | `overview` | `0` · `1` | `1` | Show the UniWRT dashboard in the menu |
 | `internet_light` | `0` · `1` | `1` | Green/red Internet light in the header (pings `1.1.1.1` every 30 s while LuCI is open) |
+| `devlog` | `0` · `1` | `1` | Record page and request timings and errors in the browser (System → UniWRT Dev Logs) |
 | `ota_check` | `0` · `1` | `1` | Look for new UniWRT and OpenWrt versions every day at 12 am and show the update button |
 | `rail_collapsed` | `0` · `1` | `0` | Start with the sidebar collapsed on desktop |
 | `menu_expanded` | `0` · `1` | `0` | Open one section at a time (0), or start with all sections open and toggle each independently (1) |

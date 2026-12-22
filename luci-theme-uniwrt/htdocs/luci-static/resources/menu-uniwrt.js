@@ -67,7 +67,8 @@ return baseclass.extend({
 		if (system && system.children && system.children.uniwrt) {
 			var settings = Object.assign({}, system.children.uniwrt, { title: 'UniWRT Theme' });
 			children.system = Object.assign({}, system, {
-				children: Object.assign({}, system.children, { uniwrt: settings })
+				children: Object.assign({}, system.children, { uniwrt: settings },
+					system.children['uniwrt-devlogs'] ? { 'uniwrt-devlogs': Object.assign({}, system.children['uniwrt-devlogs'], { title: 'UniWRT Dev Logs' }) } : {})
 			});
 		}
 		return Object.assign({}, root, { children: children });

@@ -1,0 +1,35 @@
+name: Slow, unstable or broken
+description: UniWRT feels slow, freezes, or something does not work on your router
+labels: [performance]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please attach a Dev Logs report. In LuCI: **System → UniWRT Dev Logs → Create report → Download**.
+        If the problem comes and goes, press **Record in detail for 24 hours** first and use LuCI as usual.
+        Issues are public, so look through the report before attaching it.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong?
+      description: Which page, what you did, what happened and what you expected.
+    validations:
+      required: true
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Filled in by the "Open issue page" button.
+      render: text
+  - type: textarea
+    id: report
+    attributes:
+      label: Report file
+      description: Drag the downloaded uniwrt-report-….txt file here.
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Screenshots, since which version, and whether LuCI's default theme has the same problem.

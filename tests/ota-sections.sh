@@ -125,6 +125,35 @@ ota check force; settle; check "UniWRT as a package: firmware rejected" fw "('25
 ow_root 25.12.5; echo '<html>' > "$T/portal"; FAKE_OW="$T/none"; ota check force; settle
 check "openwrt.org unreachable: UniWRT part still works" is 's["latest"], s["error"], s["fw"]["error"] != ""' "('$NEW', '', True)"
 
+SECTION="20. Dev Logs: the router's part of the report"; echo "== 20. Dev Logs: the router's part of the report =="
+fresh_old 24.10.6
+mkdir -p "$UNIWRT_ROOT/tmp/sysinfo"; echo "Xiaomi Redmi Router AX6S" > "$UNIWRT_ROOT/tmp/sysinfo/model"
+echo "1700000000 aa:bb:cc:dd:ee:ff 192.168.1.23 Mahabubs-iPhone.home 01:aa" > "$UNIWRT_ROOT/tmp/dhcp.leases"
+uci_ set wireless.r0=wifi-iface; uci_ set wireless.r0.ssid='My/Wi*Fi [5G]'; uci_ set wireless.r0.key='topsecret123'; uci_ commit wireless
+for x in logread top; do [ -e "$BB/$x" ] && mv "$BB/$x" "$BB/$x.saved"; done
+cat > "$BB/logread" <<'EOF'
+#!/bin/sh
+echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash for 192.168.1.23 aa:bb:cc:dd:ee:ff fe80::1234:5678 on My/Wi*Fi [5G] by Mahabubs-iPhone.home"
+echo "Tue Dec 22 10:00:01 2026 kern.err kernel: Out of memory: Killed process 12 (dnsmasq)"
+echo "Tue Dec 22 10:00:02 2026 daemon.err uhttpd[1]: luci: accepted login on / for root"
+echo "Tue Dec 22 10:00:03 2026 daemon.info dnsmasq: query private.example.com"
+EOF
+cat > "$BB/top" <<'EOF'
+#!/bin/sh
+echo "CPU:   0% usr"; echo "  PID  PPID USER     STAT   VSZ %VSZ %CPU COMMAND"
+echo "  100     1 root     S <  5000   3%  12% /usr/sbin/pppd password hunter2 user me@isp"
+echo "   12     2 root     DW       0   0%   1% [kworker/0:1]"
+EOF
+chmod +x "$BB/logread" "$BB/top"
+PATH="$BB" "$BUSYBOX" sh "$UNIWRT_ROOT/usr/libexec/uniwrt-report" > "$T/report"
+has() { grep -q -F -- "$1" "$T/report"; }; hasnt() { ! has "$1"; }
+check "report names the model and versions" bash -c "grep -q 'model: Xiaomi Redmi Router AX6S' '$T/report' && grep -q 'RELEASE: 24.10.6' '$T/report' && grep -q '\"version\":\"$OLD\"' '$T/report'"
+check "busiest programs by name" has "3% 12% pppd"
+check "kernel threads too" has "0% 1% [kworker]"
+check "memory problems are included" has "Out of memory"
+for x in 192.168.1.23 aa:bb:cc fe80:: Mahabubs-iPhone 'My/Wi*Fi' topsecret123 hunter2 me@isp private.example accepted; do check "not in the report: $x" hasnt "$x"; done
+for x in logread top; do mv -f "$BB/$x" "$T/$x.stub"; [ -e "$BB/$x.saved" ] && mv "$BB/$x.saved" "$BB/$x"; done
+
 SECTION="18. update button: packages"; echo "== 18. update button: packages =="
 [ -e "$BB/apk" ] && mv "$BB/apk" "$BB/apk.saved"
 cat > "$BB/apk" <<EOF
