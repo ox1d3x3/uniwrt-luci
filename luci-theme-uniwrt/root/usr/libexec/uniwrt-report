@@ -19,7 +19,7 @@ hide_names() {
 	{
 		uci -q get system.@system[0].hostname
 		# uci prints an apostrophe inside a value as '\''
-		{ uci -q show wireless; uci -q show dhcp; } \
+		{ uci -q show wireless; uci -q show dhcp; uci -q show uniwrt; } \
 			| sed -n -e "s/'\\\\''/'/g" -e "s/^[^=]*\.\(ssid\|name\)='\(.*\)'$/\2/p"
 		awk '$4 != "*" { print $4 }' "$R/tmp/dhcp.leases"
 	} 2>/dev/null | awk 'length($0) > 2' | sort -u | sed -e 's/[][\\.*^$/]/\\&/g' -e 's/.*/s\/&\/<name>\/g/'
@@ -53,21 +53,33 @@ report() {
 
 	echo; echo "[uniwrt]"
 	[ -x "$R/usr/libexec/uniwrt-ota" ] && sh "$R/usr/libexec/uniwrt-ota" status 2>/dev/null | sed 's/,"notes":\[.*\],"fw"/,"fw"/'
-	uci -q show uniwrt
+	# devices renamed on the Network Map are only counted: their sections hold
+	# the name, and are called after the MAC address
+	uci -q show uniwrt | awk '
+		{ split($0, a, /[.=]/) }
+		/^uniwrt\.[^.=]*=host$/ { hosts[a[2]] = 1; n++ }
+		!(a[2] in hosts)
+		END { print "renamed devices: " n + 0 }'
 	uci -q show luci.main.mediaurlbase; uci -q show luci.main.lang
 	ls "$R/usr/share/luci/menu.d" 2>/dev/null | sed 's/\.json$//' | tr '\n' ' ' | sed 's/^/luci apps: /'; echo
 	uci -q show uhttpd.main | grep -E 'max_requests|max_connections|script_timeout|network_timeout|http_keepalive|tcp_keepalive|ubus'
 
-	echo; echo "[busiest programs]  %memory %cpu name"
+	echo; echo "[memory by program]"
+	# memory really in use; top's own column counts reserved memory as well
+	cat "$R"/proc/[0-9]*/status 2>/dev/null | awk '
+		$1 == "Name:" { name = $2 }
+		$1 == "VmRSS:" { printf "%.1f MB %s\n", $2 / 1024, name }' | sort -rn | head -n 10
+
+	echo; echo "[busiest programs]  %cpu name"
 	# program names only: arguments can hold passwords
 	top -b -n 1 2>/dev/null | awk '
 		/^ *PID/ { on = 1; next }
 		!on { next }
-		{ n = 0; m = ""; c = ""
-		  for (i = 1; i <= NF; i++) if ($i ~ /^[0-9.]+%$/) { n++; if (n == 1) m = $i; else if (n == 2) { c = $i; break } }
+		{ n = 0; c = ""
+		  for (i = 1; i <= NF; i++) if ($i ~ /^[0-9.]+%$/) if (++n == 2) { c = $i; break }
 		  p = $(i + 1); if (p ~ /^\[/) sub(/\/.*/, "]", p); else sub(/.*\//, "", p)
 		  sub(/^\{/, "", p); sub(/\}$/, "", p)
-		  if (p != "") print m, c, p }' | head -n 12
+		  if (p != "") print c, p }' | head -n 12
 
 	echo; echo "[system log]  web interface, memory and storage only"
 	have logread && logread 2>/dev/null \

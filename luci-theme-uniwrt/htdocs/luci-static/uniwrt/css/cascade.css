@@ -408,7 +408,7 @@ html[data-theme="dark"]  .u-ico-dark { display: block; }
 .u-main {
   margin-left: var(--u-rail-w);
   padding: calc(var(--u-top-h) + 22px) 26px 0;
-  min-height: 100vh;
+  min-height: calc(100vh - 64px);   /* the footer's height, so a short page does not scroll */
   display: flex; flex-direction: column;
   transition: margin-left .22s var(--u-ease);
 }

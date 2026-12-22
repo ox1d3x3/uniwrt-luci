@@ -1295,3 +1295,12 @@ msgstr "Guarda en este navegador los tiempos de páginas y peticiones y los erro
 
 msgid "UniWRT Dev Logs"
 msgstr "Registros de UniWRT"
+
+msgid "Recorded data"
+msgstr "Datos registrados"
+
+msgid "See the figures, and create and download a report."
+msgstr "Consulta las cifras y crea y descarga un informe."
+
+msgid "Open Dev Logs"
+msgstr "Abrir Dev Logs"

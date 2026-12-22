@@ -4,6 +4,12 @@
 
 return baseclass.extend({
 	__init__: function() {
+		/* LuCI keeps the menu until you sign out; after a theme update that is
+		   the old one, without new pages */
+		try {
+			var v = document.documentElement.getAttribute('data-uniwrt-version') || '';
+			if (sessionStorage.getItem('uniwrt-menu') !== v) { ui.menu.flushCache(); sessionStorage.setItem('uniwrt-menu', v); }
+		} catch (e) {}
 		ui.menu.load().then(L.bind(this.render, this));
 	},
 

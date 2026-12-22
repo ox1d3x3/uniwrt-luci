@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.0.68 — Fixes from the first Dev Logs reports.** Renamed devices stay out of the report, *Update OpenWrt* selects the new version, and new pages appear in the menu right after an update.
 - **v2.0.67 — Dev Logs.** See how fast and stable UniWRT runs on your router, and export a report to attach to an issue when something is slow or breaks. Recorded in your browser, so it adds no load on the router.
 - **v2.0.66 — updates on the home page.** A new Updates card shows UniWRT and OpenWrt versions side by side. The router checks for both every night at 12 am, warns you with the details, and lets you start the update with a click.
 - **v2.0.65 — data usage on the Network Map.** See how much each device downloaded and uploaded, the total through your router, and facts such as the biggest user and weak Wi-Fi signals.

@@ -148,6 +148,12 @@ return view.extend({
 		o.default = '1';
 		o.rmempty = false;
 
+		o = s.option(form.Button, '_devlogs', _('Recorded data'),
+			_('See the figures, and create and download a report.'));
+		o.inputtitle = _('Open Dev Logs');
+		o.inputstyle = 'action';
+		o.onclick = function() { window.location.href = L.url('admin/system/uniwrt-devlogs'); };
+
 		return m.render();
 	}
 });

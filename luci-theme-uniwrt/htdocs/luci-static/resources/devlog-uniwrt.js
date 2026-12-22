@@ -48,10 +48,13 @@ function mergeTotals(into, from) {
 }
 
 function event(type, text, ms) {
-	var last = delta.ev[delta.ev.length - 1];
 	text = redact(text).slice(0, 300);
-	/* the same thing over and over is one line with a counter */
-	if (last && last[1] === type && last[2] === page && last[3] === text) { last[5] = (last[5] || 1) + 1; last[4] = Math.max(last[4] || 0, ms || 0); return; }
+	/* the same thing over and over is one line with a counter, also when a
+	   few refreshes take turns */
+	for (var i = delta.ev.length - 1; i >= 0 && i >= delta.ev.length - 5; i--) {
+		var last = delta.ev[i];
+		if (last[1] === type && last[2] === page && last[3] === text) { last[5] = (last[5] || 1) + 1; last[4] = Math.max(last[4] || 0, ms || 0); return; }
+	}
 	delta.ev.push([ Date.now(), type, page, text, Math.round(ms || 0), 1 ]);
 	if (delta.ev.length > 400) delta.ev.splice(0, 100);
 }
@@ -61,17 +64,23 @@ function kind(url) {
 	if (/\/ubus\b/.test(url)) return 'ubus';
 	if (/\/luci-static\//.test(url)) return 'static files';
 	if (/\/cgi-bin\//.test(url)) return 'LuCI page data';
-	return 'other';
+	var u; try { u = new URL(url, window.location.href); } catch (e) { return 'other'; }
+	/* not the router's work: inline images, and add-ons of this browser */
+	if (/^(data|blob|about):$/.test(u.protocol)) return 'inline';
+	if (!/^https?:$/.test(u.protocol)) return 'browser add-on';
+	if (u.host === window.location.host) return 'router: ' + redact(u.pathname).slice(0, 60);
+	/* the only outside addresses worth naming; any other is none of our business */
+	return /(^|\.)(openwrt\.org|github\.com)$/.test(u.hostname) ? 'internet: ' + u.hostname : 'internet: another site';
 }
 function record(name, ms, status) {
 	add(delta.req, name, ms);
 	if (status >= 400) event('http ' + status, name, ms);
 	else if (ms >= SLOW_REQ) event('slow request', name, ms);
-	else if (name !== 'static files' && detailed()) event('request', name, ms);
+	else if (name !== 'static files' && name !== 'browser add-on' && detailed()) event('request', name, ms);
 }
 function onResource(e) {
 	var k = kind(e.name);
-	if (k !== 'ubus') record(k, e.duration, e.responseStatus);   /* those are timed by name below */
+	if (k !== 'ubus' && k !== 'inline') record(k, e.duration, e.responseStatus);   /* ubus is timed by name below */
 }
 
 /* what a bundle of calls to the router asks for: "file.exec uniwrt-ota +

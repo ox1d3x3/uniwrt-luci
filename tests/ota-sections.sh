@@ -133,12 +133,18 @@ echo "1700000000 aa:bb:cc:dd:ee:ff 192.168.1.23 Mahabubs-iPhone.home 01:aa" > "$
 uci_ set wireless.r0=wifi-iface; uci_ set wireless.r0.ssid='My/Wi*Fi [5G]'; uci_ set wireless.r0.key='topsecret123'
 uci_ set wireless.r1=wifi-iface; uci_ set wireless.r1.ssid="Zed's Place"; uci_ commit wireless
 uci_ set dhcp.h0=host; uci_ set dhcp.h0.name='Kitchen-Tablet'; uci_ commit dhcp
+# a device renamed on the Network Map: the section is named after its MAC address
+uci_ set uniwrt.global=global; uci_ set uniwrt.h_ac3dfa000001=host; uci_ set uniwrt.h_ac3dfa000001.mac='ac:3d:fa:00:00:01'; uci_ set uniwrt.h_ac3dfa000001.name='Garage-Camera'; uci_ commit uniwrt
+mkdir -p "$UNIWRT_ROOT/proc/100" "$UNIWRT_ROOT/proc/200" "$UNIWRT_ROOT/proc/12"
+printf 'Name:\tuhttpd\nVmSize:\t9000 kB\nVmRSS:\t3100 kB\n' > "$UNIWRT_ROOT/proc/100/status"
+printf 'Name:\ttailscaled\nVmSize:\t1356000 kB\nVmRSS:\t48200 kB\n' > "$UNIWRT_ROOT/proc/200/status"
+printf 'Name:\tkworker/0:1\n' > "$UNIWRT_ROOT/proc/12/status"
 check "test Wi-Fi name is stored" [ "$(uciget wireless.r1.ssid)" = "Zed's Place" ]
 for x in logread top; do [ -e "$BB/$x" ] && mv "$BB/$x" "$BB/$x.saved"; done
 cat > "$BB/logread" <<'EOF'
 #!/bin/sh
 echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash for 192.168.1.23 aa:bb:cc:dd:ee:ff fe80::1234:5678 on My/Wi*Fi [5G] by Mahabubs-iPhone.home"
-echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash on Zed's Place near Kitchen-Tablet"
+echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash on Zed's Place near Kitchen-Tablet and Garage-Camera"
 echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash $(printf '%0160d' 0) Kitchen-Tablet"
 echo "Tue Dec 22 10:00:01 2026 kern.err kernel: Out of memory: Killed process 12 (dnsmasq)"
 echo "Tue Dec 22 10:00:02 2026 daemon.err uhttpd[1]: luci: accepted login on / for root"
@@ -154,10 +160,13 @@ chmod +x "$BB/logread" "$BB/top"
 PATH="$BB" "$BUSYBOX" sh "$UNIWRT_ROOT/usr/libexec/uniwrt-report" > "$T/report"
 has() { grep -q -F -- "$1" "$T/report"; }; hasnt() { ! has "$1"; }
 check "report names the model and versions" bash -c "grep -q 'model: Xiaomi Redmi Router AX6S' '$T/report' && grep -q 'RELEASE: 24.10.6' '$T/report' && grep -q '\"version\":\"$OLD\"' '$T/report'"
-check "busiest programs by name" has "3% 12% pppd"
-check "kernel threads too" has "0% 1% [kworker]"
+check "busiest programs by name" has "12% pppd"
+check "kernel threads too" has "1% [kworker]"
+check "memory in use, not reserved, biggest first" [ "$(sed -n '/^\[memory by program\]/{n;p;n;p}' "$T/report" | tr '\n' '|')" = "47.1 MB tailscaled|3.0 MB uhttpd|" ]
+check "UniWRT settings are listed" has "uniwrt.global=global"
+check "renamed devices are only counted" has "renamed devices: 1"
 check "memory problems are included" has "Out of memory"
-for x in 192.168.1.23 aa:bb:cc fe80:: Mahabubs-iPhone 'My/Wi*Fi' "Zed's" Kitc topsecret123 hunter2 me@isp private.example accepted; do check "not in the report: $x" hasnt "$x"; done
+for x in 192.168.1.23 aa:bb:cc fe80:: Mahabubs-iPhone 'My/Wi*Fi' "Zed's" Kitc Garage ac3dfa topsecret123 hunter2 me@isp private.example accepted; do check "not in the report: $x" hasnt "$x"; done
 for x in logread top; do mv -f "$BB/$x" "$T/$x.stub"; [ -e "$BB/$x.saved" ] && mv "$BB/$x.saved" "$BB/$x"; done
 
 SECTION="18. update button: packages"; echo "== 18. update button: packages =="

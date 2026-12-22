@@ -1290,3 +1290,12 @@ msgstr "在此浏览器中保存页面和请求耗时以及错误，以便在出
 
 msgid "UniWRT Dev Logs"
 msgstr "UniWRT 开发日志"
+
+msgid "Recorded data"
+msgstr "已记录的数据"
+
+msgid "See the figures, and create and download a report."
+msgstr "查看数据，并创建和下载报告。"
+
+msgid "Open Dev Logs"
+msgstr "打开开发日志"
