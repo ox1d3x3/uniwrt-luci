@@ -30,6 +30,12 @@ define Package/luci-theme-uniwrt/conffiles
 /etc/config/uniwrt
 endef
 
+define Package/luci-theme-uniwrt/prerm
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] || [ "$${PKG_UPGRADE}" = 1 ] || /usr/libexec/uniwrt-ota cron off 2>/dev/null
+exit 0
+endef
+
 define Package/luci-theme-uniwrt/postrm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || {

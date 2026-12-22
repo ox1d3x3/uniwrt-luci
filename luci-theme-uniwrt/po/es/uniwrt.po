@@ -1052,3 +1052,108 @@ msgid "%d wired device shares a port, so its usage cannot be measured."
 msgid_plural "%d wired devices share a port, so their usage cannot be measured."
 msgstr[0] "%d dispositivo por cable comparte puerto, así que no se puede medir su uso."
 msgstr[1] "%d dispositivos por cable comparten puerto, así que no se puede medir su uso."
+
+msgid "%s → %s is available"
+msgstr "%s → %s disponible"
+
+msgid "Backup"
+msgstr "Copia de seguridad"
+
+msgid "Check now"
+msgstr "Comprobar ahora"
+
+msgid "Checked %s"
+msgstr "Comprobado: %s"
+
+msgid "Continue to upgrade"
+msgstr "Continuar con la actualización"
+
+msgid "Download a backup first, and leave “Keep settings” on; UniWRT then stays installed too."
+msgstr "Descarga antes una copia de seguridad y deja activado “Conservar ajustes”; así UniWRT también se conserva."
+
+msgid "Every day at 12 am the router looks for new versions of UniWRT (on GitHub) and OpenWrt (on openwrt.org), and shows an update button in the header when there is one. Nothing is ever installed without your click."
+msgstr "Cada día a las 12 de la noche el router busca versiones nuevas de UniWRT (en GitHub) y OpenWrt (en openwrt.org) y muestra un botón de actualización en la cabecera cuando hay alguna. Nunca se instala nada sin que hagas clic."
+
+msgid "Install upgrade tool"
+msgstr "Instalar la herramienta"
+
+msgid "Kind"
+msgstr "Tipo"
+
+msgid "Look for new versions now."
+msgstr "Buscar versiones nuevas ahora."
+
+msgid "Maintenance release: fixes for the version you run"
+msgstr "Versión de mantenimiento: correcciones para la versión que usas"
+
+msgid "Never cut the power while it is flashing: that can leave the router unusable."
+msgstr "No cortes nunca la corriente mientras se graba: el router puede quedar inutilizable."
+
+msgid "New release series: bigger changes"
+msgstr "Serie nueva: cambios mayores"
+
+msgid "Not checked yet."
+msgstr "Aún no se ha comprobado."
+
+msgid "OpenWrt %s has no firmware for this model (%s)."
+msgstr "OpenWrt %s no tiene firmware para este modelo (%s)."
+
+msgid "OpenWrt update"
+msgstr "Actualización de OpenWrt"
+
+msgid "Read the release notes: a new series can need changes to your settings or packages."
+msgstr "Lee las notas de la versión: una serie nueva puede requerir cambios en tus ajustes o paquetes."
+
+msgid "The next page is OpenWrt's own Attended Sysupgrade. It builds a firmware with your packages and asks once more before anything is installed."
+msgstr "La página siguiente es Attended Sysupgrade, de OpenWrt. Crea un firmware con tus paquetes y vuelve a preguntar antes de instalar nada."
+
+msgid "The router restarts, and your network and internet are down for a few minutes."
+msgstr "El router se reinicia y te quedas sin red ni internet unos minutos."
+
+msgid "This UniWRT version is not tested with OpenWrt %s (tested with: %s). Wait for a UniWRT update first."
+msgstr "Esta versión de UniWRT no está probada con OpenWrt %s (probada con: %s). Espera antes a una actualización de UniWRT."
+
+msgid "This needs OpenWrt's own upgrade tool, luci-app-attendedsysupgrade, which is not installed. Install it on the next page, then come back here."
+msgstr "Hace falta la herramienta de OpenWrt luci-app-attendedsysupgrade, que no está instalada. Instálala en la página siguiente y vuelve aquí."
+
+msgid "This replaces the router's firmware"
+msgstr "Esto reemplaza el firmware del router"
+
+msgid "UniWRT and OpenWrt"
+msgstr "UniWRT y OpenWrt"
+
+msgid "UniWRT is installed as a package, which OpenWrt's build server does not know, so the firmware request would fail. Run the UniWRT installer over SSH once to switch to the standalone install."
+msgstr "UniWRT está instalado como paquete, que el servidor de OpenWrt no conoce, así que la petición de firmware fallaría. Ejecuta el instalador de UniWRT por SSH una vez para pasar a la instalación independiente."
+
+msgid "Update OpenWrt"
+msgstr "Actualizar OpenWrt"
+
+msgid "Update UniWRT"
+msgstr "Actualizar UniWRT"
+
+msgid "Update available: %s"
+msgstr "Actualización disponible: %s"
+
+msgid "Update to %s"
+msgstr "Actualizar a %s"
+
+msgid "You have %s."
+msgstr "Tienes %s."
+
+msgid "automatic checks are off"
+msgstr "comprobación automática desactivada"
+
+msgid "checks every day at 12 am"
+msgstr "comprueba cada día a las 12 de la noche"
+
+msgid "could not check"
+msgstr "no se pudo comprobar"
+
+msgid "development build, not checked"
+msgstr "versión de desarrollo, no se comprueba"
+
+msgid "not checked yet"
+msgstr "aún sin comprobar"
+
+msgid "up to date"
+msgstr "al día"

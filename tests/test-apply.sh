@@ -76,6 +76,7 @@ if [ -n "${FAKE_TIMEOUTS:-}" ] && [ -s "$FAKE_TIMEOUTS" ] && [ "$(cat "$FAKE_TIM
 	echo "Connecting to 4.237.22.38:443" >&2; echo "Connection error: Connection timed out" >&2; exit 4
 fi
 case "$url" in
+  https://downloads.openwrt.org/*) f="${FAKE_OW:-/nonexistent}/${url#https://downloads.openwrt.org/}"; [ -f "$f" ] || { echo "HTTP error 404" >&2; exit 8; }; cp "$f" "$out"; exit ;;
   */releases/latest/download/*) tag=latest ;;
   */releases/download/*) tag=$(echo "$url" | sed 's,.*/releases/download/\([^/]*\)/.*,\1,') ;;
   *) exit 1 ;;

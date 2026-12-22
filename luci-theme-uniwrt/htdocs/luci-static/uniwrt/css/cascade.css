@@ -313,6 +313,19 @@ html[data-theme="dark"]  .u-ico-dark { display: block; }
 .u-ota-bar > div { flex: 1 1 240px; min-width: 0; }
 .u-ota-bar b { display: block; color: var(--u-text); }
 .u-ota-bar span { color: var(--u-text-2); font-size: .92em; }
+.u-ota-card { margin-bottom: 18px; }
+.u-ota-card[hidden] { display: none; }
+.u-ota-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 12px; }
+.u-ota-when { flex: 1 1 200px; font-size: .84em; color: var(--u-text-3); }
+.u-ota-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 12px; }
+.u-ota-item { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 12px 14px; border-radius: var(--u-radius-sm); background: var(--u-surface-2); }
+.u-ota-item > div:first-child { flex: 1 1 150px; min-width: 0; position: relative; padding-left: 20px; }
+.u-ota-item > div:first-child::before { content: ""; position: absolute; left: 0; top: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--u-text-3); }
+.u-ota-item[data-state="ok"] > div:first-child::before { background: var(--u-ok); }
+.u-ota-item[data-state="new"] > div:first-child::before { background: var(--u-accent); }
+.u-ota-item[data-state="warn"] > div:first-child::before { background: var(--u-warn); }
+.u-ota-item b { display: block; color: var(--u-text); }
+.u-ota-item span { font-size: .92em; color: var(--u-text-2); }
 .u-ota-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0 0 14px; }
 .u-ota-facts dt { color: var(--u-text-2); font-weight: 400; }
 .u-ota-facts dd { margin: 0; color: var(--u-text); font-weight: 600; }
@@ -1113,7 +1126,7 @@ hr { border: 0; border-top: 1px solid var(--u-line); margin: 18px 0; }
 .u-tp-line-rx { stroke: var(--u-ok); }
 .u-tp-line-tx { stroke: var(--u-accent); }
 .u-tp-graph-meta { display: flex; justify-content: space-between; margin-top: 4px; font-size: .7rem; color: var(--u-text-3); font-variant-numeric: tabular-nums; }
-.u-ov-cards + .u-card { margin-bottom: 18px; }   /* Quick Actions: same gap as the rows around it */
+.u-ov-cards ~ .u-card { margin-bottom: 18px; }   /* Updates, Quick Actions: same gap as the rows around them */
 @media (max-width: 1150px) { .u-ov-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 1100px) { .u-ov-live { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 720px)  { .u-ov-cards { grid-template-columns: minmax(0, 1fr); } }

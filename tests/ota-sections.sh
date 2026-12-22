@@ -91,6 +91,40 @@ check "LuCI stays on UniWRT" [ "$(uciget luci.main.mediaurlbase)" = /luci-static
 mv -f "$BB/mv.real" "$BB/mv"
 ota start; settle; check "trying again works" is 's["run"]["state"], s["version"]' "('done', '$NEW')"
 
+SECTION="19. nightly check and OpenWrt versions"; echo "== 19. nightly check and OpenWrt versions =="
+export FAKE_OW="$T/ow"; mkdir -p "$FAKE_OW/releases/24.10.8/targets/mediatek/mt7622" "$FAKE_OW/releases/25.12.6/targets/mediatek/mt7622"
+printf '{"stable_version": "25.12.6", "oldstable_version": "24.10.8", "upcoming_version": "26.05.0-rc1", "versions_list": ["26.05.0-rc1", "25.12.6", "24.10.8", "23.05.6"]}' > "$FAKE_OW/.versions.json"
+printf '{"profiles":{"xiaomi_redmi-router-ax6s":{"supported_devices":["xiaomi,redmi-router-ax6s"]}}}' | tee "$FAKE_OW/releases/24.10.8/targets/mediatek/mt7622/profiles.json" > "$FAKE_OW/releases/25.12.6/targets/mediatek/mt7622/profiles.json"
+ow_root() { # release [board]
+	fresh_old "$1"; echo "DISTRIB_TARGET='mediatek/mt7622'" >> "$UNIWRT_ROOT/etc/openwrt_release"
+	mkdir -p "$UNIWRT_ROOT/tmp/sysinfo"; echo "${2:-xiaomi,redmi-router-ax6s}" > "$UNIWRT_ROOT/tmp/sysinfo/board_name"
+}
+fw() { is 's["fw"]["latest"], s["fw"]["kind"], [b["id"] for b in s["fw"]["block"]]' "$1"; }
+CT=etc/crontabs/root
+ow_root 25.12.5
+check "installer adds the 12 am check" bash -c "grep -qx '0 0 \* \* \* /usr/libexec/uniwrt-ota daily' '$UNIWRT_ROOT/$CT'"
+printf '5 4 * * * /bin/mine' > "$UNIWRT_ROOT/$CT"; run --file "$ARCHIVE" --standard; run --file "$ARCHIVE" --standard
+check "own cron jobs kept, line added once" bash -c "grep -qx '5 4 \* \* \* /bin/mine' '$UNIWRT_ROOT/$CT' && [ \$(grep -c 'uniwrt-ota daily' '$UNIWRT_ROOT/$CT') = 1 ]"
+ota daily; ota status
+check "nightly check finds both updates" is 's["latest"], s["fw"]["latest"], s["cron"], s["checked"] > 0' "('$NEW', '25.12.6', True, True)"
+check "maintenance release, no objections" fw "('25.12.6', 'service', [])"
+n=$(wc -l < "$UNIWRT_ROOT/fetch.log"); ota check; settle
+check "opening LuCI afterwards asks nobody again" test "$(wc -l < "$UNIWRT_ROOT/fetch.log")" = "$n"
+uci_ set uniwrt.global=global; uci_ set uniwrt.global.ota_check=0; uci_ commit uniwrt; ota daily
+check "switched off: the nightly check does nothing" test "$(wc -l < "$UNIWRT_ROOT/fetch.log")" = "$n"
+run --uninstall
+check "uninstall removes only our cron line" bash -c "grep -q /bin/mine '$UNIWRT_ROOT/$CT' && ! grep -q uniwrt '$UNIWRT_ROOT/$CT'"
+ow_root 25.12.6; ota check force; settle; check "newest OpenWrt: nothing offered" fw "('', '', [])"
+ow_root 24.10.8; ota check force; settle; check "next series offered as such" fw "('25.12.6', 'series', [])"
+ow_root 23.05.5; ota check force; settle; check "one series at a time" fw "('24.10.8', 'series', [])"
+ow_root 25.12-SNAPSHOT; ota check force; settle; check "snapshot: nothing offered" fw "('', '', [])"
+ow_root 25.12.5 acme,unknown; ota check force; settle; check "model without firmware: rejected" fw "('25.12.6', 'service', ['fw-device'])"
+ow_root 24.10.8; manifest openwrt "23.05 24.10"; ota check force; settle; check "series UniWRT is not tested with: rejected" fw "('25.12.6', 'series', ['fw-theme'])"
+ow_root 25.12.5; mv "$UNIWRT_ROOT/$KEEP" "$T/keep.moved"; mkdir -p "$UNIWRT_ROOT/lib/apk/db"; echo "P:luci-theme-uniwrt" > "$UNIWRT_ROOT/lib/apk/db/installed"
+ota check force; settle; check "UniWRT as a package: firmware rejected" fw "('25.12.6', 'service', ['fw-package'])"
+ow_root 25.12.5; echo '<html>' > "$T/portal"; FAKE_OW="$T/none"; ota check force; settle
+check "openwrt.org unreachable: UniWRT part still works" is 's["latest"], s["error"], s["fw"]["error"] != ""' "('$NEW', '', True)"
+
 SECTION="18. update button: packages"; echo "== 18. update button: packages =="
 [ -e "$BB/apk" ] && mv "$BB/apk" "$BB/apk.saved"
 cat > "$BB/apk" <<EOF

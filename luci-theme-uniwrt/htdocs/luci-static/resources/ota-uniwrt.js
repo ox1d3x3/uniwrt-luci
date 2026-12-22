@@ -4,13 +4,15 @@
 'require ui';
 
 /*
- * UniWRT OTA: tells you about a new UniWRT version and installs it from LuCI.
+ * Updates: tells you about new UniWRT and OpenWrt versions, installs UniWRT's
+ * from LuCI, and hands OpenWrt's to LuCI's own Attended Sysupgrade page.
  *
  * All decisions are made on the router by /usr/libexec/uniwrt-ota: what is
  * installed (standalone or package, Standard or Full), whether a newer release
  * exists, and whether installing it is safe here. This file only shows them.
  * The router is asked at most every 30 minutes per browser session, and
- * itself asks GitHub at most once a day.
+ * itself looks for new versions every day at 12 am (or, if it was off then,
+ * the next time LuCI is opened).
  */
 
 var HELPER = '/usr/libexec/uniwrt-ota';
@@ -41,6 +43,9 @@ function reason(b) {
 	case 'mixed':    return _('UniWRT is installed twice, as a package and standalone. Run the installer over SSH once to clean that up.');
 	case 'unknown':  return _('This copy of UniWRT was not installed by the UniWRT installer or as a package (it may be built into the firmware), so it cannot be replaced safely.');
 	case 'too-old':  return _('Version %s is too old to update directly; at least %s is needed. Run the installer over SSH.').format(b.a, b.b);
+	case 'fw-device':  return _('OpenWrt %s has no firmware for this model (%s).').format(b.b, b.a);
+	case 'fw-package': return _('UniWRT is installed as a package, which OpenWrt\'s build server does not know, so the firmware request would fail. Run the UniWRT installer over SSH once to switch to the standalone install.');
+	case 'fw-theme':   return _('This UniWRT version is not tested with OpenWrt %s (tested with: %s). Wait for a UniWRT update first.').format(b.a, b.b);
 	case 'openwrt':  return _('This release is not tested with OpenWrt %s (tested with: %s).').format(b.a, b.b);
 	case 'flash':    return _('Not enough free flash: %s needed, %s free. Remove something you no longer need first.').format(mb(b.a), mb(b.b));
 	case 'ram':      return _('Not enough free memory: %s needed, %s free. Restart the router and try again.').format(mb(b.a), mb(b.b));
@@ -54,6 +59,7 @@ function installedAs(s) {
 	var how = { 'standalone': _('Standalone'), 'package': _('Package (%s)').format(s.pm), 'mixed': _('Package and standalone') }[s.type] || _('Unknown');
 	return how + ' · ' + (s.edition === 'full' ? _('Full edition') : _('Standard edition'));
 }
+function fwNew(s) { return (s.fw && s.fw.latest) || ''; }
 function btn(label, cls, fn) { return E('button', { 'type': 'button', 'class': 'btn' + (cls ? ' ' + cls : ''), 'click': fn }, [ label ]); }
 function row(btns) {
 	var out = [];
@@ -66,30 +72,34 @@ return baseclass.extend({
 	/* called on every page (footer.ut), unless switched off in the settings */
 	watch: function() {
 		var self = this, s = recall();
+		this.resumeFirmware();
 		if (s) return this.show(s);
 		/* let the page load its own data first */
 		return wait(1500).then(function() { return self.check(false); }).then(function(s) {
 			self.show(s);
 			if (s.run && s.run.state === 'running') self.progress(s);
-		}, function() { /* no permission, or signed out: stay quiet */ });
+		}, function() { if (self.box && !self.painted) self.box.hidden = true;   /* no permission, or signed out: stay quiet */ });
 	},
 
 	/* asks the router; waits while it is still asking GitHub */
 	check: function(force) {
 		var tries = 0;
 		function settle(s) {
-			if (!s.checking || ++tries > 25) { remember(s); return s; }
+			if (!s.checking || ++tries > 45) { remember(s); return s; }
 			return wait(force ? 1000 : 3000).then(function() { return call('status'); }).then(settle);
 		}
 		return (force ? call('check', 'force') : call('check')).then(settle);
 	},
 
 	show: function(s) {
-		var self = this, old = document.getElementById('u-ota-btn'), bar = document.getElementById('u-ota-bar');
+		var self = this, old = document.getElementById('u-ota-btn'), bar = document.getElementById('u-ota-bar'), fw = fwNew(s);
 		if (old) old.remove();
 		if (bar) bar.remove();
-		if (!s.update) return;
-		var title = _('UniWRT %s is available').format(s.latest), open = function() { self.open(false); };
+		this.paint(s);
+		if (!s.update && !fw) return;
+		var names = [ s.update ? 'UniWRT ' + s.latest : '', fw ? 'OpenWrt ' + fw : '' ].filter(Boolean).join(' + ');
+		var title = _('Update available: %s').format(names);
+		var open = function() { return s.update ? self.open(false) : self.firmware(s); };
 
 		var b = E('button', { 'type': 'button', 'class': 'u-ota-btn', 'id': 'u-ota-btn', 'title': title, 'aria-label': title, 'click': open });
 		b.innerHTML = ICON;   /* static markup from this file only */
@@ -97,17 +107,125 @@ return baseclass.extend({
 		var ind = document.getElementById('indicators');
 		if (ind) ind.parentNode.insertBefore(b, ind);
 
-		var later = null, main = document.getElementById('maincontent');
+		var later = null, main = document.getElementById('maincontent'), id = (s.update ? s.latest : '') + '|' + fw;
 		try { later = localStorage.getItem('uniwrt-ota-later'); } catch (e) {}
-		if (!main || later === s.latest || !/uniwrt-overview$/.test(document.body.getAttribute('data-page') || '')) return;
+		if (!main || later === id || !/uniwrt-overview$/.test(document.body.getAttribute('data-page') || '')) return;
+		var have = [ s.update ? 'UniWRT ' + s.version : '', fw ? 'OpenWrt ' + s.fw.version : '' ].filter(Boolean).join(', ');
 		main.insertBefore(E('div', { 'class': 'u-card u-ota-bar', 'id': 'u-ota-bar', 'role': 'status' }, [
-			E('div', {}, [ E('b', {}, [ title ]), E('span', {}, [ _('You have %s. Your settings and edition are kept.').format(s.version) ]) ]),
+			E('div', {}, [ E('b', {}, [ title ]), E('span', {}, [ _('You have %s.').format(have) ]) ]),
 			btn(_('Later'), '', function() {
-				try { localStorage.setItem('uniwrt-ota-later', s.latest); } catch (e) {}
+				try { localStorage.setItem('uniwrt-ota-later', id); } catch (e) {}
 				document.getElementById('u-ota-bar').remove();
 			}),
-			btn(_('View update'), 'cbi-button-action', open)
+			s.update ? btn(_('Update UniWRT'), 'cbi-button-action', function() { self.open(false); }) : '',
+			fw ? btn(_('Update OpenWrt'), 'cbi-button-action', function() { self.firmware(s); }) : ''
 		]), main.firstChild);
+	},
+
+	/* the Updates card on the Overview; filled in by paint() */
+	card: function() {
+		var self = this, last = recall();
+		function line(name) {
+			return E('div', { 'class': 'u-ota-item' }, [ E('div', {}, [ E('b', {}, [ name ]), E('span', {}, [ _('Checking…') ]) ]), E('div') ]);
+		}
+		this.box = E('div', { 'class': 'u-card u-ota-card' }, [
+			E('div', { 'class': 'u-ota-head' }, [
+				E('div', { 'class': 'u-card-title' }, [ _('Updates') ]), E('span', { 'class': 'u-ota-when' }),
+				btn(_('Check now'), 'u-ota-check', function(ev) {
+					var b = ev.currentTarget;
+					b.disabled = true;
+					self.box.querySelector('.u-ota-when').textContent = _('Checking…');
+					return self.check(true).then(function(s) { self.show(s); }, function() { self.denied(); }).then(function() { b.disabled = false; });
+				})
+			]),
+			E('div', { 'class': 'u-ota-items' }, [ line('UniWRT'), line('OpenWrt') ])
+		]);
+		if (last) this.paint(last);
+		else if (document.documentElement.getAttribute('data-uniwrt-ota') === '0')
+			/* automatic checks are off: show what is installed, ask nobody */
+			wait(1500).then(function() { return call('status'); }).then(function(s) { self.paint(s); }, function() { self.box.hidden = true; });
+		return this.box;
+	},
+
+	paint: function(s) {
+		var self = this;
+		if (!this.box) return;
+		this.painted = true;
+		this.box.hidden = false;
+		var it = this.box.querySelectorAll('.u-ota-item'), fw = s.fw || {}, never = !s.checked;
+		function set(el, state, text, button) {
+			el.setAttribute('data-state', state);
+			el.firstChild.lastChild.textContent = text;
+			el.lastChild.replaceChildren.apply(el.lastChild, button ? [ button ] : []);
+		}
+		if (s.update) set(it[0], s.block.length ? 'warn' : 'new', _('%s → %s is available').format(s.version, s.latest), btn(_('Update to %s').format(s.latest), 'cbi-button-action', function() { self.open(false); }));
+		else set(it[0], s.error ? 'warn' : never ? '' : 'ok', s.version + ' · ' + (s.error ? _('could not check') : never ? _('not checked yet') : _('up to date')));
+		if (fw.latest) set(it[1], fw.block.length ? 'warn' : 'new', _('%s → %s is available').format(fw.version, fw.latest), btn(_('Update to %s').format(fw.latest), 'cbi-button-action', function() { self.firmware(s); }));
+		else set(it[1], fw.error ? 'warn' : never ? '' : 'ok', (fw.version || '?') + ' · ' + (!/^\d+\.\d+\.\d+$/.test(fw.version || '') ? _('development build, not checked') : fw.error ? _('could not check') : never ? _('not checked yet') : _('up to date')));
+		var when = this.box.querySelector('.u-ota-when'), off = document.documentElement.getAttribute('data-uniwrt-ota') === '0';
+		when.textContent = [ never ? '' : _('Checked %s').format(new Date(s.checked * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })),
+			off ? _('automatic checks are off') : s.cron ? _('checks every day at 12 am') : '' ].filter(Boolean).join(' · ');
+	},
+
+	/* OpenWrt itself. Building and flashing the image is the job of LuCI's own
+	   Attended Sysupgrade page: this explains, checks what can go wrong, and
+	   opens it with the search already started. */
+	firmware: function(s) {
+		var fw = s.fw || {}, branch = String(fw.latest).split('.').slice(0, 2).join('.'), close = btn(_('Close'), '', ui.hideModal);
+		var body = [ E('dl', { 'class': 'u-ota-facts' }, [
+			E('dt', {}, [ _('Installed version') ]), E('dd', {}, [ 'OpenWrt ' + fw.version ]),
+			E('dt', {}, [ _('New version') ]), E('dd', {}, [ 'OpenWrt ' + fw.latest ]),
+			E('dt', {}, [ _('Kind') ]), E('dd', {}, [ fw.kind === 'service' ? _('Maintenance release: fixes for the version you run') : _('New release series: bigger changes') ])
+		]), E('p', {}, [ E('a', { 'href': 'https://openwrt.org/releases/' + branch + '/notes-' + fw.latest, 'target': '_blank', 'rel': 'noopener' }, [ _('Full release notes') ]) ]) ];
+
+		if (fw.block && fw.block.length) {
+			body.push(E('div', { 'class': 'alert-message error' }, [
+				E('h4', {}, [ _('Update rejected: it is too risky on this router right now') ]), list(fw.block.map(reason)) ]));
+			ui.showModal(_('OpenWrt update'), body.concat(row([ close ])));
+			return;
+		}
+		body.push(E('div', { 'class': 'alert-message warning' }, [
+			E('h4', {}, [ _('This replaces the router\'s firmware') ]),
+			list([
+				_('The router restarts, and your network and internet are down for a few minutes.'),
+				_('Never cut the power while it is flashing: that can leave the router unusable.'),
+				_('Download a backup first, and leave “Keep settings” on; UniWRT then stays installed too.')
+			].concat(fw.kind === 'service' ? [] : [ _('Read the release notes: a new series can need changes to your settings or packages.') ]))
+		]));
+		body.push(E('p', {}, [ fw.asu ? _('The next page is OpenWrt\'s own Attended Sysupgrade. It builds a firmware with your packages and asks once more before anything is installed.')
+			: _('This needs OpenWrt\'s own upgrade tool, luci-app-attendedsysupgrade, which is not installed. Install it on the next page, then come back here.') ]));
+		ui.showModal(_('OpenWrt update'), body.concat(row([ close,
+			btn(_('Backup'), '', function() { window.location.href = L.url('admin/system/flash'); }),
+			btn(fw.asu ? _('Continue to upgrade') : _('Install upgrade tool'), 'cbi-button-positive important', function() {
+				if (!fw.asu) {
+					window.location.href = L.url(/^23\./.test(fw.version) ? 'admin/system/opkg' : 'admin/system/package-manager') + '?query=luci-app-attendedsysupgrade';
+					return;
+				}
+				try { sessionStorage.setItem('uniwrt-asu', String(Date.now())); } catch (e) {}
+				window.location.href = L.url('admin/system/attendedsysupgrade/overview');
+			}) ])));
+	},
+
+	/* arriving on the Attended Sysupgrade page from our dialog: press its
+	   "Search for firmware upgrade" button. That only looks; it still asks
+	   before building and before flashing. */
+	resumeFirmware: function() {
+		var t = 0, tries = 0;
+		if (!/attendedsysupgrade/.test(window.location.pathname)) return;
+		try { t = +sessionStorage.getItem('uniwrt-asu') || 0; sessionStorage.removeItem('uniwrt-asu'); } catch (e) {}
+		if (Date.now() - t > 60000 || Date.now() < t) return;
+		(function find() {
+			var b = document.querySelectorAll('#view button.cbi-button-positive.important');
+			if (b.length === 1) return b[0].click();
+			if (!b.length && ++tries < 60) window.setTimeout(find, 250);
+		})();
+	},
+
+	denied: function() {
+		ui.showModal(_('UniWRT update'), [
+			E('p', {}, [ _('This session is not allowed to update UniWRT. Sign out and in again; if that does not help, sign in as root.') ]),
+			row([ btn(_('Close'), '', ui.hideModal) ])
+		]);
 	},
 
 	/* force: ask GitHub now; otherwise only look at this router again, since
@@ -120,12 +238,7 @@ return baseclass.extend({
 			self.show(s);
 			if (s.run && s.run.state === 'running') return self.progress(s);
 			self.dialog(s, force);
-		}, function(e) {
-			ui.showModal(_('UniWRT update'), [
-				E('p', {}, [ _('This session is not allowed to update UniWRT. Sign out and in again; if that does not help, sign in as root.') ]),
-				row([ btn(_('Close'), '', ui.hideModal) ])
-			]);
-		});
+		}, function() { self.denied(); });
 	},
 
 	dialog: function(s, force) {
@@ -138,8 +251,10 @@ return baseclass.extend({
 
 		if (!s.update) {
 			if (s.error) body.push(E('div', { 'class': 'alert-message warning' }, [ E('p', {}, [ _('Could not ask GitHub for the newest version: %s').format(s.error) ]) ]));
-			else body.push(E('p', {}, [ s.latest ? _('You have the newest version.') : _('No update information yet.') ]));
-			ui.showModal(_('UniWRT update'), body.concat(row([ again, close ])));
+			else body.push(E('p', {}, [ s.latest ? _('You have the newest version.') : _('Not checked yet.') ]));
+			var fwn = fwNew(s);
+			if (s.fw) body[0].appendChild(E('dt', {}, [ 'OpenWrt' ])), body[0].appendChild(E('dd', {}, [ fwn ? _('%s → %s is available').format(s.fw.version, fwn) : s.fw.version ]));
+			ui.showModal(_('UniWRT update'), body.concat(row([ again, close ].concat(fwn ? [ btn(_('Update OpenWrt'), 'cbi-button-action', function() { self.firmware(s); }) ] : []))));
 			return;
 		}
 
@@ -166,12 +281,7 @@ return baseclass.extend({
 					if (n.run && n.run.state === 'running') return self.progress(n);
 					remember(n);
 					self.dialog(n);      /* something changed since: shows why it was refused */
-				}, function() {
-					ui.showModal(_('UniWRT update'), [
-						E('p', {}, [ _('This session is not allowed to update UniWRT. Sign out and in again; if that does not help, sign in as root.') ]),
-						row([ btn(_('Close'), '', ui.hideModal) ])
-					]);
-				});
+				}, function() { self.denied(); });
 			}) ])));
 	},
 

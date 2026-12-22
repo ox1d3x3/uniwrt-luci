@@ -129,12 +129,12 @@ return view.extend({
 		s.anonymous = true;
 
 		o = s.option(form.Flag, 'ota_check', _('Tell me about new versions'),
-			_('While LuCI is open, the router asks GitHub once a day for the newest UniWRT version and shows an update button in the header. Nothing is ever installed without your click.'));
+			_('Every day at 12 am the router looks for new versions of UniWRT (on GitHub) and OpenWrt (on openwrt.org), and shows an update button in the header when there is one. Nothing is ever installed without your click.'));
 		o.default = '1';
 		o.rmempty = false;
 
-		o = s.option(form.Button, '_ota', _('UniWRT version'),
-			_('Updates the edition and install type you have now, and keeps your settings.'));
+		o = s.option(form.Button, '_ota', _('UniWRT and OpenWrt'),
+			_('Look for new versions now.'));
 		o.inputtitle = _('Check for updates');
 		o.inputstyle = 'action';
 		o.onclick = function() { return ota.open(true); };

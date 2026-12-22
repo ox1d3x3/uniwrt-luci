@@ -1047,3 +1047,108 @@ msgstr "已用数据"
 msgid "%d wired device shares a port, so its usage cannot be measured."
 msgid_plural "%d wired devices share a port, so their usage cannot be measured."
 msgstr[0] "%d 个有线设备共用端口，无法统计其用量。"
+
+msgid "%s → %s is available"
+msgstr "%s → %s 可用"
+
+msgid "Backup"
+msgstr "备份"
+
+msgid "Check now"
+msgstr "立即检查"
+
+msgid "Checked %s"
+msgstr "检查于 %s"
+
+msgid "Continue to upgrade"
+msgstr "继续升级"
+
+msgid "Download a backup first, and leave “Keep settings” on; UniWRT then stays installed too."
+msgstr "请先下载备份，并保持“保留设置”开启；这样 UniWRT 也会保留。"
+
+msgid "Every day at 12 am the router looks for new versions of UniWRT (on GitHub) and OpenWrt (on openwrt.org), and shows an update button in the header when there is one. Nothing is ever installed without your click."
+msgstr "路由器每天凌晨 0 点检查 UniWRT（GitHub）和 OpenWrt（openwrt.org）的新版本，如有新版本则在顶栏显示更新按钮。未经您点击，绝不会安装任何内容。"
+
+msgid "Install upgrade tool"
+msgstr "安装升级工具"
+
+msgid "Kind"
+msgstr "类型"
+
+msgid "Look for new versions now."
+msgstr "立即检查新版本。"
+
+msgid "Maintenance release: fixes for the version you run"
+msgstr "维护版本：针对您当前版本的修复"
+
+msgid "Never cut the power while it is flashing: that can leave the router unusable."
+msgstr "刷写期间切勿断电，否则路由器可能无法使用。"
+
+msgid "New release series: bigger changes"
+msgstr "新版本系列：变化较大"
+
+msgid "Not checked yet."
+msgstr "尚未检查。"
+
+msgid "OpenWrt %s has no firmware for this model (%s)."
+msgstr "OpenWrt %s 没有适用于此型号 (%s) 的固件。"
+
+msgid "OpenWrt update"
+msgstr "OpenWrt 更新"
+
+msgid "Read the release notes: a new series can need changes to your settings or packages."
+msgstr "请阅读发行说明：新系列可能需要更改您的设置或软件包。"
+
+msgid "The next page is OpenWrt's own Attended Sysupgrade. It builds a firmware with your packages and asks once more before anything is installed."
+msgstr "下一页是 OpenWrt 自带的 Attended Sysupgrade。它会构建包含您软件包的固件，并在安装前再次确认。"
+
+msgid "The router restarts, and your network and internet are down for a few minutes."
+msgstr "路由器会重启，网络和互联网将中断几分钟。"
+
+msgid "This UniWRT version is not tested with OpenWrt %s (tested with: %s). Wait for a UniWRT update first."
+msgstr "此 UniWRT 版本未在 OpenWrt %s 上测试（已测试：%s）。请先等待 UniWRT 更新。"
+
+msgid "This needs OpenWrt's own upgrade tool, luci-app-attendedsysupgrade, which is not installed. Install it on the next page, then come back here."
+msgstr "这需要 OpenWrt 自带的升级工具 luci-app-attendedsysupgrade，目前尚未安装。请在下一页安装后再返回此处。"
+
+msgid "This replaces the router's firmware"
+msgstr "这将替换路由器的固件"
+
+msgid "UniWRT and OpenWrt"
+msgstr "UniWRT 和 OpenWrt"
+
+msgid "UniWRT is installed as a package, which OpenWrt's build server does not know, so the firmware request would fail. Run the UniWRT installer over SSH once to switch to the standalone install."
+msgstr "UniWRT 以软件包方式安装，OpenWrt 的构建服务器无法识别，因此固件请求会失败。请通过 SSH 运行一次 UniWRT 安装脚本，切换为独立安装。"
+
+msgid "Update OpenWrt"
+msgstr "更新 OpenWrt"
+
+msgid "Update UniWRT"
+msgstr "更新 UniWRT"
+
+msgid "Update available: %s"
+msgstr "有可用更新：%s"
+
+msgid "Update to %s"
+msgstr "更新到 %s"
+
+msgid "You have %s."
+msgstr "当前版本：%s。"
+
+msgid "automatic checks are off"
+msgstr "自动检查已关闭"
+
+msgid "checks every day at 12 am"
+msgstr "每天凌晨 0 点检查"
+
+msgid "could not check"
+msgstr "无法检查"
+
+msgid "development build, not checked"
+msgstr "开发版本，不检查"
+
+msgid "not checked yet"
+msgstr "尚未检查"
+
+msgid "up to date"
+msgstr "已是最新"

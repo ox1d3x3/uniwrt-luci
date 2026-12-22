@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.0.66 — updates on the home page.** A new Updates card shows UniWRT and OpenWrt versions side by side. The router checks for both every night at 12 am, warns you with the details, and lets you start the update with a click.
 - **v2.0.65 — data usage on the Network Map.** See how much each device downloaded and uploaded, the total through your router, and facts such as the biggest user and weak Wi-Fi signals.
 - **v2.0.64 — update from the dashboard.** UniWRT tells you when a new version is out and [updates itself with one click](#updating-from-luci-ota), the way you installed it. Risky updates are refused with the reason. Also: safer installs that put the old version back if copying fails.
 - **v2.0.63 — smoother Live Throughput graph.** The graph fills the whole box from the moment the Overview opens, with no empty strip on the left, and scrolls smoothly while its history builds up.
@@ -102,6 +103,14 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
     <td align="center"><sub><b>Risky updates are refused, with the reason</b></sub></td>
   </tr>
   <tr>
+    <td width="50%"><img src="docs/screenshots/updates-card.png" alt="Overview with an update notice and the Updates card for UniWRT and OpenWrt"></td>
+    <td width="50%"><img src="docs/screenshots/update-openwrt.png" alt="OpenWrt update dialog with version, kind of release and warnings"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>UniWRT and OpenWrt updates on the home page</b></sub></td>
+    <td align="center"><sub><b>OpenWrt update details</b></sub></td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/screenshots/login.png" alt="Login page"></td>
     <td width="50%"><img src="docs/screenshots/mobile.png" alt="Dashboard and menu on a phone"></td>
   </tr>
@@ -158,6 +167,8 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
 - No flash of the wrong theme while a page loads
 
 **Updates (OTA)**
+- **Updates card** on the Overview: your UniWRT and OpenWrt versions, whether they are current, and a button to check or update. The router looks for new versions every day at 12 am
+- **OpenWrt updates**: shows the new version, what kind of release it is and what to watch out for, then opens OpenWrt's own Attended Sysupgrade with the search started. Refused with the reason when it would be risky
 - An **Update** button in the header and a notice on the Overview when a new version is out: click, read what is new, update. No SSH needed
 - Detects how UniWRT is installed (standalone or package, Standard or Full, which translations) and updates exactly that; your settings and chosen theme stay as they are
 - Checks first whether the update is safe on this router, and refuses with the reason if it is not
@@ -171,7 +182,7 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
 - Every stock LuCI component styled — tables, tabs, dialogs, tooltips, badges, progress bars, validation states — with checkboxes rendered as switches
 - Settings stored in UCI (`/etc/config/uniwrt`) and kept across upgrades
 - Architecture-independent `.ipk` and `.apk` packages
-- Fully self-contained: no web fonts, no CDNs, no telemetry. The only outside traffic is the Internet light (one ping to `1.1.1.1`, or `8.8.8.8` if that fails, every 30 seconds while LuCI is open in a visible tab), the update check (one small file from GitHub, once a day while LuCI is open), and the Internet check when you press it. The first two can be switched off
+- Fully self-contained: no web fonts, no CDNs, no telemetry. The only outside traffic is the Internet light (one ping to `1.1.1.1`, or `8.8.8.8` if that fails, every 30 seconds while LuCI is open in a visible tab), the update check (small version files from GitHub and openwrt.org, once a day at 12 am), and the Internet check when you press it. The first two can be switched off
 
 ---
 
@@ -260,6 +271,12 @@ It is **refused, with nothing changed**, when it would be risky:
 
 After updating **to** v2.0.64 by hand, sign out of LuCI and in again once, so your session gets permission to use the button.
 
+### OpenWrt updates and the nightly check
+
+The installer adds one line to the router's scheduled tasks (`/etc/crontabs/root`), which runs the check at 12 am in the router's time zone, spread over the first five minutes so that not every router asks at the same second. Uninstalling removes the line again, and other scheduled tasks are left alone. With *Tell me about new versions* off, the check does nothing.
+
+UniWRT never flashes firmware itself. For an OpenWrt update it checks that a firmware for your model exists, that UniWRT is tested with that OpenWrt series and is installed standalone, and then hands over to OpenWrt's own **Attended Sysupgrade**, which builds the firmware with your packages and asks before installing. Snapshot builds have no version number to compare, so they are not checked.
+
 ### Package install
 
 Download the package for your OpenWrt release from the [latest release](https://github.com/ox1d3x3/uniwrt-luci/releases/latest), copy it to the router (for example to `/tmp`), then install it:
@@ -319,7 +336,7 @@ Open *System → UniWRT Theme* in the web interface, or edit `/etc/config/uniwrt
 | `status_bar` | `0` · `1` | `1` | Show the live status bar in the header |
 | `overview` | `0` · `1` | `1` | Show the UniWRT dashboard in the menu |
 | `internet_light` | `0` · `1` | `1` | Green/red Internet light in the header (pings `1.1.1.1` every 30 s while LuCI is open) |
-| `ota_check` | `0` · `1` | `1` | Ask GitHub once a day, while LuCI is open, for the newest UniWRT version and show the update button |
+| `ota_check` | `0` · `1` | `1` | Look for new UniWRT and OpenWrt versions every day at 12 am and show the update button |
 | `rail_collapsed` | `0` · `1` | `0` | Start with the sidebar collapsed on desktop |
 | `menu_expanded` | `0` · `1` | `0` | Open one section at a time (0), or start with all sections open and toggle each independently (1) |
 | `netmap_interval` | `3` – `60` | `5` | Seconds between Network Map refreshes while the map is open |
@@ -421,7 +438,7 @@ rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/*
 No fonts, scripts, analytics or telemetry are loaded from anywhere: all assets are served from the router, and every figure on the dashboard comes from your device over `ubus`. The router itself makes three small requests, none of which carry any data about you:
 
 - the **Internet light** pings `1.1.1.1` (or `8.8.8.8`) every 30 seconds while LuCI is open in a visible tab
-- the **update check** downloads one small text file from this project's GitHub releases once a day while LuCI is open
+- the **update check** downloads small version files from this project's GitHub releases and from downloads.openwrt.org every day at 12 am (or when LuCI is next opened, if the router was off). When a new OpenWrt release appears, it also downloads the list of models that release supports; your model is looked up in it on the router
 - **Check Internet** runs only when you press it
 
 Switch the first two off under *System → UniWRT Theme*.

@@ -443,6 +443,10 @@ do_install() {
 		# Byte counts per connection, for the Traffic Map.
 		sysctl -q -p "$SYSCTL_FULL" >/dev/null 2>&1 || true
 	fi
+	# The nightly look for updates. Going back to a version without it removes the line.
+	OTA_HELPER="$R/usr/libexec/uniwrt-ota"
+	if grep -q 'daily)' "$OTA_HELPER" 2>/dev/null; then sh "$OTA_HELPER" cron on || true
+	elif grep -q 'uniwrt-ota daily' "$R/etc/crontabs/root" 2>/dev/null; then sed -i '/uniwrt-ota daily/d' "$R/etc/crontabs/root"; fi
 	drop_owut_remove
 	clear_caches
 
@@ -479,12 +483,14 @@ do_uninstall() {
 	}
 	say "Removing UniWRT $(installed_version)"
 
+	grep -q 'daily)' "$R/usr/libexec/uniwrt-ota" 2>/dev/null && sh "$R/usr/libexec/uniwrt-ota" cron off || true
 	list="$(mktemp "$R/tmp/uniwrt.files.XXXXXX" 2>/dev/null || mktemp)"
 	manifest_files "$R$KEEP" > "$list"
 	echo "$CONFIG" >> "$list"
 	while IFS= read -r f; do rm -f "$R$f"; done < "$list"
 	while IFS= read -r f; do prune_dirs "$f"; done < "$list"
 	rm -f "$list" "$R$KEEP"
+	rm -rf "$R/tmp/uniwrt-ota"
 
 	uci -q delete luci.themes.UniWRT || true
 	leave_uniwrt_theme
