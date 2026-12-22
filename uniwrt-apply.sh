@@ -15,6 +15,8 @@
 #   --file PATH        Install from a downloaded luci-theme-uniwrt-standalone.tar.gz
 #                      (for --full, luci-theme-uniwrt-full.tar.gz must sit beside it)
 #   --keep-theme       Update UniWRT's files but leave LuCI on its current theme
+#   --ota              Used by the update button in LuCI: never touches any
+#                      package other than UniWRT's own
 #
 # Why "standalone"?
 #   Attended Sysupgrade (the LuCI upgrade page and owut) asks OpenWrt's build
@@ -49,9 +51,15 @@ CONFIG="/etc/config/uniwrt"
 FULL_MARK="/usr/share/rpcd/ucode/uniwrt-traffic"
 SYSCTL_FULL="/etc/sysctl.d/90-uniwrt-traffic.conf"
 
-say()  { printf '\033[1;34m[uniwrt]\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m[uniwrt]\033[0m %s\n' "$*" >&2; }
-die()  { printf '\033[1;31m[uniwrt]\033[0m %s\n' "$*" >&2; exit 1; }
+if [ -t 1 ]; then
+	say()  { printf '\033[1;34m[uniwrt]\033[0m %s\n' "$*"; }
+	warn() { printf '\033[1;33m[uniwrt]\033[0m %s\n' "$*" >&2; }
+	die()  { printf '\033[1;31m[uniwrt]\033[0m %s\n' "$*" >&2; exit 1; }
+else
+	say()  { printf '[uniwrt] %s\n' "$*"; }
+	warn() { printf '[uniwrt] %s\n' "$*" >&2; }
+	die()  { printf '[uniwrt] %s\n' "$*" >&2; exit 1; }
+fi
 
 usage() { sed -n '3,14p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 
@@ -279,6 +287,41 @@ copy_files() {
 	done < "$TMP/all"
 }
 
+# Every installed file must match the release (a full or failing flash can
+# leave short files without cp noticing).
+verify_copy() {
+	( cd "$TMP/root" && grep -v -x -F "$CONFIG" "$TMP/files" | sed 's,^,.,' | tr '\n' '\0' | xargs -0 sha256sum ) > "$TMP/sums" 2>/dev/null || return 1
+	( cd "$R/" && sha256sum -c "$TMP/sums" >/dev/null 2>&1 )
+}
+
+# Keep a copy of the current standalone files in RAM while they are replaced.
+backup_files() {
+	HAVE_BACKUP=0
+	standalone_installed || return 0
+	{ manifest_files "$R$KEEP"; echo "$KEEP"; } > "$TMP/old.all"
+	while IFS= read -r f; do
+		[ -f "$R$f" ] || continue
+		{ mkdir -p "$TMP/backup$(dirname "$f")" && cp -p "$R$f" "$TMP/backup$f"; } 2>/dev/null \
+			|| { rm -rf "$TMP/backup"; return 0; }
+	done < "$TMP/old.all"
+	HAVE_BACKUP=1
+}
+
+# Put the previous version back. New files go first, to free the space.
+rollback() {
+	[ "${HAVE_BACKUP:-0}" = 1 ] || return 1
+	while IFS= read -r f; do
+		[ "$f" = "$CONFIG" ] && continue
+		grep -q -x -F "$f" "$TMP/old.all" || { rm -f "$R$f"; prune_dirs "$f"; }
+	done < "$TMP/files"
+	while IFS= read -r f; do
+		[ -f "$TMP/backup$f" ] || continue
+		mkdir -p "$R$(dirname "$f")" && cp -p "$TMP/backup$f" "$R$f.uniwrt-new" && mv -f "$R$f.uniwrt-new" "$R$f" \
+			|| { rm -f "$R$f.uniwrt-new"; return 1; }
+	done < "$TMP/old.all"
+	clear_caches
+}
+
 do_install() {
 	TMP="$(mktemp -d "$R/tmp/uniwrt.XXXXXX" 2>/dev/null || mktemp -d)"
 	locate_archive
@@ -342,7 +385,11 @@ do_install() {
 		say "Installing UniWRT $NEWVER"
 	fi
 
-	if ! copy_files; then
+	backup_files
+	if ! { copy_files && verify_copy; }; then
+		if rollback; then
+			die "Copying the new files failed (is the overlay full?). The previous version, UniWRT $OLDVER, was put back and keeps working."
+		fi
 		# Out of space or a read-only filesystem mid-way: make sure LuCI stays
 		# usable, then report. Re-running the script completes the install.
 		leave_uniwrt_theme; uci -q commit luci || true
@@ -366,6 +413,7 @@ do_install() {
 		echo "$KEEP"
 	} > "$R$KEEP.uniwrt-new"
 	mv -f "$R$KEEP.uniwrt-new" "$R$KEEP"
+	sync
 
 	# Always list the theme. Running the installer means "use UniWRT", so make
 	# it the active theme too — also when it is already installed and another
@@ -464,48 +512,108 @@ download_packages() {
 		pat="^luci-theme-uniwrt${r}\\.ipk\$"; fpat="^luci-theme-uniwrt-full${r}\\.ipk\$"
 	fi
 	names="$(awk '{print $2}' "$TMP/SHA256SUMS" | grep -E "$pat" | head -n1)"
-	[ "$EDITION" = full ] && names="$names $(awk '{print $2}' "$TMP/SHA256SUMS" | grep -E "$fpat" | head -n1)"
+	[ -n "$names" ] || die "This release has no package for this OpenWrt version."
+	if [ "$EDITION" = full ]; then
+		n="$(awk '{print $2}' "$TMP/SHA256SUMS" | grep -E "$fpat" | head -n1)"
+		[ -n "$n" ] || die "This release has no Full edition package for this OpenWrt version."
+		names="$names $n"
+	fi
+	# Translations that are installed now stay installed, in the same version.
+	for l in $LANGS; do
+		if command -v apk >/dev/null 2>&1; then lpat="^$l-[0-9].*\\.apk\$"
+		else lpat="^${l}_.*_openwrt-$(echo "$rel" | cut -d. -f1,2)\\.[^_]*_all\\.ipk\$"; fi
+		n="$(awk '{print $2}' "$TMP/SHA256SUMS" | grep -E "$lpat" | head -n1)"
+		[ -z "$n" ] || names="$names $n"
+	done
 	for n in $names; do
 		fetch "$base/$n" "$TMP/$n" 2>>"$TMP/fetch.err" || die "Download failed: $n"
 		verify_sum "$TMP" "$n" || die "Checksum mismatch for $n. Nothing was changed."
 	done
-	[ -n "$(echo $names)" ] || die "This release has no package for this OpenWrt version."
 	PKGDIR="$TMP"
 }
 
-do_package() {
-	PKGDIR="$(cd "$(dirname "$0")" && pwd)"
+# UniWRT translations in use: packages, or catalogs of a standalone install
+# for languages LuCI itself is translated to.
+installed_langs() {
+	for l in $LANG_PKGS; do
+		c="${l#luci-i18n-uniwrt-}"
+		if pkg_installed "$l"; then echo "$l"
+		elif standalone_installed && [ -f "$R/usr/lib/lua/luci/i18n/base.$c.lmo" ]; then echo "$l"; fi
+	done
+}
+
+newest() { ls -1t "$@" 2>/dev/null | head -n1 || true; }
+
+# Ask the package manager what it would do, without doing it. The update
+# button in LuCI must never change, add or remove anybody else's packages.
+dry_run() { # files...
 	if command -v apk >/dev/null 2>&1; then
+		apk add --allow-untrusted --simulate "$@" > "$TMP/dry" 2>&1 || {
+			cat "$TMP/dry" >&2; die "apk cannot install this update on this router. Nothing was changed."; }
+		foreign="$(sed -n 's/^([0-9 ]*\/[0-9]*) [A-Za-z]* \([^ ]*\).*/\1/p' "$TMP/dry")"
+	else
+		opkg --noaction install "$@" > "$TMP/dry" 2>&1 || {
+			cat "$TMP/dry" >&2; die "opkg cannot install this update on this router. Nothing was changed."; }
+		foreign="$(sed -n 's/^\(Installing\|Upgrading\|Downgrading\|Removing\)\( package\)\{0,1\} \([^ ]*\).*/\3/p' "$TMP/dry")"
+	fi
+	foreign="$(echo "$foreign" | grep -v -x -e "$PKG" -e luci-theme-uniwrt-full -e 'luci-i18n-uniwrt-.*' -e '' | tr '\n' ' ' || true)"
+	[ -z "$foreign" ] || die "Rejected: the package manager would also change other packages ($foreign). Nothing was changed."
+}
+
+do_package() {
+	command -v apk >/dev/null 2>&1 || command -v opkg >/dev/null 2>&1 || die "Neither apk nor opkg found — is this an OpenWrt device?"
+	LANGS="$(installed_langs)"
+	PKGDIR="$(cd "$(dirname "$0")" && pwd)"
+	if [ -n "$WANT" ] || [ "$OTA" = 1 ]; then download_packages     # a file lying around is some other version
+	elif command -v apk >/dev/null 2>&1; then
 		ls "$PKGDIR/$PKG"-[0-9]*.apk >/dev/null 2>&1 || download_packages
 	else
 		ls "$PKGDIR/$PKG"_*_all.ipk >/dev/null 2>&1 || download_packages
 	fi
-	if standalone_installed; then
-		say "Removing the standalone install first"
-		( do_uninstall ) >/dev/null
-	fi
+	[ -n "$TMP" ] || TMP="$(mktemp -d "$R/tmp/uniwrt.XXXXXX" 2>/dev/null || mktemp -d)"
+
 	cd "$PKGDIR"
+	set --
 	if command -v apk >/dev/null 2>&1; then
-		P="$(ls -1 "$PKG"-[0-9]*.apk 2>/dev/null | sort | tail -n1 || true)"
-		[ -n "$P" ] || die "No $PKG-*.apk found in $(pwd)"
-		F=""; [ "$EDITION" = full ] && { F="$(ls -1 luci-theme-uniwrt-full-[0-9]*.apk 2>/dev/null | sort | tail -n1 || true)"; [ -n "$F" ] || die "No luci-theme-uniwrt-full-*.apk found in $(pwd)"; }
-		say "Installing $P${F:+ and $F} via apk"
-		apk add --allow-untrusted "./$P" ${F:+"./$F"}
-	elif command -v opkg >/dev/null 2>&1; then
-		P="$(ls -1 "$PKG"_*_all.ipk 2>/dev/null | sort | tail -n1 || true)"
-		[ -n "$P" ] || die "No ${PKG}_*_all.ipk found in $(pwd)"
-		F=""; [ "$EDITION" = full ] && { F="$(ls -1 luci-theme-uniwrt-full_*_all.ipk 2>/dev/null | sort | tail -n1 || true)"; [ -n "$F" ] || die "No luci-theme-uniwrt-full_*_all.ipk found in $(pwd)"; }
-		say "Installing $P${F:+ and $F} via opkg"
-		opkg install "./$P" ${F:+"./$F"}
+		P="$(newest "$PKG"-[0-9]*.apk)"; F="$(newest luci-theme-uniwrt-full-[0-9]*.apk)"
 	else
-		die "Neither apk nor opkg found — is this an OpenWrt device?"
+		P="$(newest "$PKG"_*_all.ipk)"; F="$(newest luci-theme-uniwrt-full_*_all.ipk)"
 	fi
+	[ -n "$P" ] || die "No $PKG package file found in $(pwd)"
+	set -- "./$P"
+	if [ "$EDITION" = full ]; then
+		[ -n "$F" ] || die "No luci-theme-uniwrt-full package file found in $(pwd)"
+		set -- "$@" "./$F"
+	fi
+	for l in $LANGS; do
+		n="$(newest "$l"[-_][0-9]*.[ai]pk)"; [ -z "$n" ] || set -- "$@" "./$n"
+	done
+
+	if [ "$OTA" = 1 ]; then
+		standalone_installed && die "UniWRT is also installed standalone. Run the installer over SSH to sort that out. Nothing was changed."
+		dry_run "$@"
+	fi
+	if standalone_installed; then
+		say "Removing the standalone install first (your settings are kept)"
+		[ -f "$R$CONFIG" ] && cp -p "$R$CONFIG" "$TMP/uniwrt.config"
+		( do_uninstall ) >/dev/null
+		[ -f "$TMP/uniwrt.config" ] && cp -p "$TMP/uniwrt.config" "$R$CONFIG"
+	elif [ "$EDITION" = standard ] && pkg_installed luci-theme-uniwrt-full; then
+		say "Removing the Full edition add-on"
+		if command -v apk >/dev/null 2>&1; then apk del luci-theme-uniwrt-full; else opkg remove luci-theme-uniwrt-full; fi
+	fi
+	say "Installing $*"
+	if command -v apk >/dev/null 2>&1; then apk add --allow-untrusted "$@" || die "apk could not install UniWRT (see above)."
+	else opkg install "$@" || die "opkg could not install UniWRT (see above)."; fi
+	pkg_installed || die "The package manager finished, but $PKG is not installed."
 	uci -q set luci.themes.UniWRT=/luci-static/uniwrt
-	uci -q set luci.main.mediaurlbase=/luci-static/uniwrt
+	[ "$KEEPTHEME" = 1 ] || uci -q set luci.main.mediaurlbase=/luci-static/uniwrt
 	uci -q commit luci
 	clear_caches
-	[ "$EDITION" = full ] && [ -f "$SYSCTL_FULL" ] && { sysctl -q -p "$SYSCTL_FULL" >/dev/null 2>&1 || true; }
-	say "Done. Note: Attended Sysupgrade cannot build firmware while the package"
+	sync
+	if [ "$EDITION" = full ] && [ -f "$SYSCTL_FULL" ]; then sysctl -q -p "$SYSCTL_FULL" >/dev/null 2>&1 || true; fi
+	say "Done — UniWRT is now $(installed_version)."
+	say "Note: Attended Sysupgrade cannot build firmware while the package"
 	say "is installed — see the README FAQ, or use the standalone install."
 }
 
@@ -521,7 +629,7 @@ do_status() {
 	elif [ "$sa" = 1 ]; then
 		say "UniWRT $(installed_version) $(edition_name "$(installed_edition)") — standalone install (kept across firmware upgrades)"
 	elif [ "$pk" = 1 ]; then
-		say "UniWRT $(installed_version) — installed as a package"
+		say "UniWRT $(installed_version) $(edition_name "$(installed_edition)") — installed as a package"
 		warn "Attended Sysupgrade will fail until it is removed. Run this script without options to switch to the standalone install."
 	else
 		say "UniWRT is not installed."
@@ -707,7 +815,7 @@ show_menu() {
 
 # ------------------------------------------------------------------ main ----
 
-MODE=install; WANT=""; FILE=""; KEEPTHEME=0; EDITION=""; ASKED=0
+MODE=install; WANT=""; FILE=""; KEEPTHEME=0; EDITION=""; ASKED=0; OTA=0; LANGS=""; HAVE_BACKUP=0
 while [ $# -gt 0 ]; do
 	case "$1" in
 		--uninstall|--remove) MODE=uninstall ;;
@@ -716,6 +824,7 @@ while [ $# -gt 0 ]; do
 		--version)            shift; WANT="${1:-}"; [ -n "$WANT" ] || die "--version needs a tag, e.g. v2.0.39" ;;
 		--file)               shift; FILE="${1:-}"; [ -n "$FILE" ] || die "--file needs a path" ;;
 		--keep-theme)         KEEPTHEME=1 ;;
+		--ota)                OTA=1; ASKED=1 ;;
 		--standard)           EDITION=standard; ASKED=1 ;;
 		--full)               EDITION=full; ASKED=1 ;;
 		-h|--help)            usage; exit 0 ;;

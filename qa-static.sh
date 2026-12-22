@@ -6,6 +6,7 @@
 set -uo pipefail
 
 PKG_DIR="luci-theme-uniwrt"
+FULL_DIR="luci-theme-uniwrt-full"
 fail=0
 note() { printf '  %s\n' "$*"; }
 ok()   { printf '\033[32mok\033[0m   %s\n' "$*"; }
@@ -17,7 +18,7 @@ echo "== JavaScript syntax (node --check) =="
 if [ -n "$NODE" ]; then
   while IFS= read -r f; do
     if "$NODE" --check "$f" 2>/tmp/nodeerr; then ok "$f"; else bad "$f"; cat /tmp/nodeerr; fi
-  done < <(find "$PKG_DIR" -name '*.js' | sort)
+  done < <(find "$PKG_DIR" "$FULL_DIR" -name '*.js' | sort)
 else
   bad "node/nodejs not found"
 fi
@@ -32,7 +33,7 @@ fi
 echo "== JSON validity =="
 while IFS= read -r f; do
   if python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f" 2>/tmp/jsonerr; then ok "$f"; else bad "$f"; cat /tmp/jsonerr; fi
-done < <(find "$PKG_DIR" -name '*.json' | sort)
+done < <(find "$PKG_DIR" "$FULL_DIR" -name '*.json' | sort)
 
 echo "== Workflow YAML validity =="
 for f in .github/workflows/*.yml; do
@@ -63,7 +64,7 @@ VER="$(tr -d '[:space:]' < "$PKG_DIR/ucode/template/themes/uniwrt/version")"
 if printf '%s' "$VER" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; then ok "version $VER"; else bad "version '$VER' is not apk-valid"; fi
 
 echo "== No proprietary trademark strings in shipped files =="
-if grep -rinE 'unifi|ubiquiti|ubnt' "$PKG_DIR" >/tmp/tm 2>/dev/null; then bad "trademark strings found:"; cat /tmp/tm; else ok "clean"; fi
+if grep -rinE 'unifi|ubiquiti|ubnt' "$PKG_DIR" "$FULL_DIR" >/tmp/tm 2>/dev/null; then bad "trademark strings found:"; cat /tmp/tm; else ok "clean"; fi
 
 echo "== Security: login form must not reflect the request URL (issue #2) =="
 if grep -nE 'getenv\(.REQUEST_URI.\)|QUERY_STRING' "$PKG_DIR"/ucode/template/themes/uniwrt/*.ut >/tmp/refl; then
@@ -91,7 +92,7 @@ done
 
 echo "== Shell scripts (busybox ash syntax) =="
 SH="$(command -v busybox >/dev/null && echo 'busybox sh' || echo sh)"
-for f in uniwrt-apply.sh scripts/make-standalone.sh "$PKG_DIR"/root/etc/uci-defaults/*; do
+for f in uniwrt-apply.sh scripts/make-standalone.sh scripts/make-ota-manifest.sh tests/ota-sections.sh "$PKG_DIR"/root/usr/libexec/* "$PKG_DIR"/root/etc/uci-defaults/*; do
   if $SH -n "$f" 2>/tmp/sherr; then ok "$f"; else bad "$f"; cat /tmp/sherr; fi
 done
 
@@ -119,23 +120,34 @@ else ok "luci.js loaded once (by luci-base)"; fi
 echo "== Views, ACL coverage and router load =="
 # every menu entry points at a view that ships, and every ubus call our views
 # make is granted by our ACL (a missing grant = a silently empty page on routers)
-if python3 - "$PKG_DIR" <<'PY'
-import json, re, sys, pathlib
-pkg = pathlib.Path(sys.argv[1]); res = pkg / 'htdocs/luci-static/resources'; bad = 0
-menu = json.load(open(pkg / 'root/usr/share/luci/menu.d/luci-theme-uniwrt.json'))
-for path, e in menu.items():
-    a = e.get('action', {})
-    if a.get('type') == 'view' and not (res / 'view' / (a['path'] + '.js')).is_file():
-        print('  menu %s -> missing view %s.js' % (path, a['path'])); bad = 1
-    if a.get('type') == 'template' and not (pkg / 'ucode/template' / (a['path'] + '.ut')).is_file():
-        print('  menu %s -> missing template %s.ut' % (path, a['path'])); bad = 1
-acl = json.load(open(pkg / 'root/usr/share/rpcd/acl.d/luci-theme-uniwrt.json'))['luci-theme-uniwrt']
-granted = {(o, m) for part in ('read', 'write') for o, ms in acl.get(part, {}).get('ubus', {}).items() for m in ms}
+if python3 - "$PKG_DIR" "$FULL_DIR" <<'PY'
+import fnmatch, json, re, sys, pathlib
+bad = 0; granted = set(); execs = set(); views = []
+for name in sys.argv[1:]:
+    pkg = pathlib.Path(name); res = pkg / 'htdocs/luci-static/resources'
+    menu = json.load(open(pkg / ('root/usr/share/luci/menu.d/%s.json' % name)))
+    for path, e in menu.items():
+        a = e.get('action', {})
+        if a.get('type') == 'view' and not (res / 'view' / (a['path'] + '.js')).is_file():
+            print('  menu %s -> missing view %s.js' % (path, a['path'])); bad = 1
+        if a.get('type') == 'template' and not (pkg / 'ucode/template' / (a['path'] + '.ut')).is_file():
+            print('  menu %s -> missing template %s.ut' % (path, a['path'])); bad = 1
+    acl = json.load(open(pkg / ('root/usr/share/rpcd/acl.d/%s.json' % name)))[name]
+    for part in ('read', 'write'):
+        p = acl.get(part, {})
+        granted |= {(o, m) for o, ms in p.get('ubus', {}).items() for m in ms}
+        execs |= {f for f, ms in p.get('file', {}).items() if 'exec' in ms}
+    views += sorted((res / 'view/uniwrt').glob('*.js')) + sorted(res.glob('*-uniwrt.js'))
 base = {('uci', m) for m in ('get', 'changes')} | {('session', 'access')}
-for js in sorted((res / 'view/uniwrt').glob('*.js')) + [res / 'status-uniwrt.js']:
-    for o, m in re.findall(r"rpc\.declare\(\{\s*object:\s*'([^']+)',\s*method:\s*'([^']+)'", js.read_text()):
+for js in views:
+    t = js.read_text()
+    for o, m in re.findall(r"rpc\.declare\(\{\s*object:\s*'([^']+)',\s*method:\s*'([^']+)'", t):
         if (o, m) not in granted | base:
             print('  %s calls ubus %s.%s but the ACL does not grant it' % (js.name, o, m)); bad = 1
+# every argument list the update button uses is granted, and nothing wider
+want = {'/usr/libexec/uniwrt-ota ' + a for a in ('status', 'check', 'check force', 'start')}
+if {e for e in execs if 'uniwrt-ota' in e} != want:
+    print('  ACL for uniwrt-ota is not exactly: ' + ', '.join(sorted(want))); bad = 1
 sys.exit(bad)
 PY
 then ok "menu views exist and every ubus call is granted by the ACL"; else bad "menu/ACL coverage (see above)"; fi
@@ -168,6 +180,39 @@ grep -q 'info.unixtime' "$OV" && ok "Overview clock uses unixtime" || bad "Overv
   && ok "IP-discovery helper is executable and parses" || bad "uniwrt-discover missing, not executable or broken"
 grep -q "request_path) == 'admin/system/package-manager'" "$PKG_DIR/ucode/template/themes/uniwrt/footer.ut" \
   && ok "Upgrade-all script loads only on System -> Software" || bad "pkgall-uniwrt loaded outside the Software page"
+
+echo "== Translations =="
+if python3 - "$PKG_DIR" "$FULL_DIR" <<'PY'
+import re, sys, pathlib
+plural = set()
+def cat(p):
+    out, key, cur = {}, None, None
+    for l in p.read_text().splitlines():
+        m = re.match(r'(msgid_plural|msgid|msgstr(?:\[\d\])?) "(.*)"$', l)
+        if m: cur = m[1]; val = m[2]
+        elif re.match(r'"(.*)"$', l) and cur: val = l[1:-1]
+        else: cur = None; continue
+        if cur == 'msgid':
+            key = val if m else key + val
+            if not m: out[key] = out.pop(key[:-len(val)], '')
+            else:
+                if key and key in out: print('  %s: duplicate msgid "%s"' % (p, key)); out['!dup'] = 1
+                out[key] = ''
+        elif cur == 'msgid_plural': plural.add(key)
+        elif cur.startswith('msgstr'): out[key] += val
+    return out
+cats = {p: cat(p) for p in pathlib.Path(sys.argv[1]).glob('po/*/uniwrt.po')}
+bad = any('!dup' in c for c in cats.values())
+for js in [f for d in sys.argv[1:] for f in pathlib.Path(d).rglob('*.js')]:
+    if js.name == 'pkgall-uniwrt.js': continue
+    for m in re.findall(r"\b_\('((?:[^'\\]|\\.)*)'\)", js.read_text()):
+        k = m.replace("\\'", "'").replace('"', '\\"')
+        for p, c in cats.items():
+            if not c.get(k): print('  %s: "%s" (%s) has no translation' % (p.parent.name, k, js.name)); bad = True
+            elif k not in plural and sorted(re.findall(r'%[sd]', c[k])) != sorted(re.findall(r'%[sd]', k)): print('  %s: placeholders differ: "%s"' % (p.parent.name, k)); bad = True
+sys.exit(bad)
+PY
+then ok "every text is translated once, with the same placeholders"; else bad "translations (see above)"; fi
 
 echo "== Theme menu isolation =="
 if [ -n "$NODE" ] && "$NODE" tests/test-theme-menu.js; then

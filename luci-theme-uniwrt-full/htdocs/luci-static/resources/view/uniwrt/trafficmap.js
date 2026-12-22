@@ -333,21 +333,28 @@ return view.extend({
 
 		/* arcs from home to the busiest countries */
 		var h = this.centre[this.home], anim = motionOn(), arcs = this.arcs;
-		arcs.replaceChildren();
 		if (!h) return;
+		/* arcs are kept per country and updated in place: replacing them would
+		   restart their moving dashes at every refresh */
+		var old = this.arcEls || {}, cur = this.arcEls = {};
 		rows.filter(function(r) { return r.cc && r.cc != self.home && self.centre[r.cc]; })
 			.slice(0, MAX_ARCS).forEach(function(r) {
 				var c = self.centre[r.cc], mx = (h.x + c.x) / 2, my = (h.y + c.y) / 2;
 				var d = Math.hypot(c.x - h.x, c.y - h.y), lift = Math.min(120, d * 0.3);
 				var w = 0.8 + 2.2 * Math.log(1 + r.bytes) / Math.log(1 + maxB);
 				var active = (r.rd + r.ru) > 0;
-				arcs.appendChild(svg('path', {
-					d: 'M' + h.x + ',' + h.y + ' Q' + mx + ',' + (my - lift) + ' ' + c.x + ',' + c.y,
-					'class': 'u-tm-arc' + (anim && active ? ' flow' : ''),
-					'stroke-width': w.toFixed(2)
-				}));
-				arcs.appendChild(svg('circle', { cx: c.x, cy: c.y, r: 2.2, 'class': 'u-tm-dot' }));
+				var g = old[r.cc];
+				if (!g) {
+					g = svg('g', {});
+					g.appendChild(svg('path', { d: 'M' + h.x + ',' + h.y + ' Q' + mx + ',' + (my - lift) + ' ' + c.x + ',' + c.y, 'class': 'u-tm-arc' }));
+					g.appendChild(svg('circle', { cx: c.x, cy: c.y, r: 2.2, 'class': 'u-tm-dot' }));
+					arcs.appendChild(g);
+				}
+				g.firstChild.classList.toggle('flow', anim && active);
+				g.firstChild.setAttribute('stroke-width', w.toFixed(2));
+				cur[r.cc] = g;
 			});
+		Object.keys(old).forEach(function(cc) { if (!cur[cc]) old[cc].remove(); });
 	},
 
 	table: function(rows, rated) {

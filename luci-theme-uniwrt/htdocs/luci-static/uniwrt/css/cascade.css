@@ -301,6 +301,34 @@ html[data-theme="dark"]  .u-ico-dark { display: block; }
 .u-inet[data-state="up"] .u-inet-dot   { background: var(--u-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--u-ok) 22%, transparent); }
 .u-inet[data-state="down"] .u-inet-dot { background: var(--u-crit); box-shadow: 0 0 0 3px color-mix(in srgb, var(--u-crit) 22%, transparent); }
 .u-inet[data-state="down"] { color: var(--u-crit); }
+/* UniWRT update button, Overview notice and dialog (ota-uniwrt.js) */
+.u-ota-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+  border: 0; border-radius: 999px; background: var(--u-accent); color: #fff;
+  font: inherit; font-size: .86em; font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.u-ota-btn:hover { filter: brightness(1.08); }
+.u-ota-btn svg { width: 15px; height: 15px; }
+.u-ota-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+.u-ota-bar > div { flex: 1 1 240px; min-width: 0; }
+.u-ota-bar b { display: block; color: var(--u-text); }
+.u-ota-bar span { color: var(--u-text-2); font-size: .92em; }
+.u-ota-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0 0 14px; }
+.u-ota-facts dt { color: var(--u-text-2); font-weight: 400; }
+.u-ota-facts dd { margin: 0; color: var(--u-text); font-weight: 600; }
+.u-ota-list { margin: 6px 0 14px; padding-left: 20px; }
+.u-ota-list li { margin: 4px 0; }
+.u-ota-steps { list-style: none; margin: 0 0 14px; padding: 0; }
+.u-ota-steps li { display: flex; align-items: center; gap: 10px; padding: 5px 0; color: var(--u-text-3); }
+.u-ota-steps li::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--u-line); flex: 0 0 auto; }
+.u-ota-steps li.done { color: var(--u-text-2); }
+.u-ota-steps li.done::before { background: var(--u-ok); }
+.u-ota-steps li.now { color: var(--u-text); font-weight: 600; }
+.u-ota-steps li.now::before { background: var(--u-accent); animation: u-ota-pulse 1.1s ease-in-out infinite alternate; }
+.u-ota-steps li.bad::before { background: var(--u-crit); }
+@keyframes u-ota-pulse { from { opacity: .35; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .u-ota-steps li.now::before { animation: none; } }
+@media (max-width: 720px) { .u-ota-btn { padding: 0 8px; } .u-ota-btn span { display: none; } }
 .u-nm-router { position: relative; }
 .u-nm-live { position: absolute; top: 10px; right: 10px; display: flex; }
 .u-nm-live[data-state="off"] { display: none; }

@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.0.64 — update from the dashboard.** UniWRT tells you when a new version is out and [updates itself with one click](#updating-from-luci-ota), the way you installed it. Risky updates are refused with the reason. Also: safer installs that put the old version back if copying fails.
 - **v2.0.63 — smoother Live Throughput graph.** The graph fills the whole box from the moment the Overview opens, with no empty strip on the left, and scrolls smoothly while its history builds up.
 - **v2.0.62 — fixes.** Pages from other LuCI apps that use LuCI's standard theme colours, such as luci-mod-dashboard, now follow UniWRT's dark mode, and the Traffic Map has proper spacing between the map and the table.
 - **v2.0.61 — smarter installer.** The installer now tells a main router from an access point, recommends Standard or Full for your router with the reason, checks free flash first, and has an **Advanced** menu for package installs, specific versions and keeping your current theme.
@@ -82,6 +83,14 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
   <tr>
     <td align="center"><sub><b>Traffic Map (Full edition)</b></sub></td>
     <td align="center"><sub><b>Traffic Map, light mode</b></sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/update.png" alt="Update dialog showing the installed and new version"></td>
+    <td width="50%"><img src="docs/screenshots/update-rejected.png" alt="A risky update is refused with the reasons"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>One-click updates</b></sub></td>
+    <td align="center"><sub><b>Risky updates are refused, with the reason</b></sub></td>
   </tr>
   <tr>
     <td width="50%"><img src="docs/screenshots/login.png" alt="Login page"></td>
@@ -138,6 +147,12 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
 - Simplified Chinese and Spanish translations for the theme's settings, dashboard, network map and sign-in screens
 - No flash of the wrong theme while a page loads
 
+**Updates (OTA)**
+- An **Update** button in the header and a notice on the Overview when a new version is out: click, read what is new, update. No SSH needed
+- Detects how UniWRT is installed (standalone or package, Standard or Full, which translations) and updates exactly that; your settings and chosen theme stay as they are
+- Checks first whether the update is safe on this router, and refuses with the reason if it is not
+- Nothing installs without your click, and the check can be switched off
+
 **Software page**
 - **Upgrade all** button on *System → Software → Updates* (OpenWrt 25.12+, apk): upgrades every package with an update in one go, with the package count and a confirmation first. It runs the page's own `apk upgrade` helper. With opkg (23.05 / 24.10) it is not offered, because OpenWrt warns that upgrading every package there can break a router.
 
@@ -146,7 +161,7 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
 - Every stock LuCI component styled — tables, tabs, dialogs, tooltips, badges, progress bars, validation states — with checkboxes rendered as switches
 - Settings stored in UCI (`/etc/config/uniwrt`) and kept across upgrades
 - Architecture-independent `.ipk` and `.apk` packages
-- Fully self-contained: no web fonts, no CDNs, no telemetry. The only outside traffic is the Internet light (one ping to `1.1.1.1`, or `8.8.8.8` if that fails, every 30 seconds while LuCI is open in a visible tab — it can be switched off) and the Internet check when you press it
+- Fully self-contained: no web fonts, no CDNs, no telemetry. The only outside traffic is the Internet light (one ping to `1.1.1.1`, or `8.8.8.8` if that fails, every 30 seconds while LuCI is open in a visible tab), the update check (one small file from GitHub, once a day while LuCI is open), and the Internet check when you press it. The first two can be switched off
 
 ---
 
@@ -158,7 +173,7 @@ There are two ways to install UniWRT. Both install exactly the same files — th
 |---|---|---|
 | Attended Sysupgrade (LuCI page and `owut`) | ✅ Works | ❌ Fails until you remove the theme from the request |
 | After a firmware upgrade with *Keep settings* | ✅ Theme is still installed | ❌ Theme is gone and must be reinstalled |
-| Update | Run the script again | `apk add` / `opkg install` the new file |
+| Update | **Update** button in LuCI, or run the script again | **Update** button in LuCI, or `apk add` / `opkg install` the new file |
 | Uninstall | `sh uniwrt-apply.sh --uninstall` | `apk del` / `opkg remove` |
 
 ### Editions: Standard and Full
@@ -215,14 +230,34 @@ Attended Sysupgrade asks OpenWrt's build servers for a firmware image containing
 The standalone install copies the theme's files into place without registering a package, so the upgrade request never mentions it. When switching from the package, the script removes it and then checks the package database — the same files the upgrade tools read — to confirm it is really gone. It records the files in `/lib/upgrade/keep.d/uniwrt-standalone` — OpenWrt's standard list of extra files to keep — so `sysupgrade` carries the theme and your settings into the new firmware whenever *Keep settings* is enabled. The archive uses the same built theme files as the `.ipk` and also bundles UniWRT's Simplified Chinese and Spanish catalogs for standalone installs.
 </details>
 
+### Updating from LuCI (OTA)
+
+From v2.0.64 on, UniWRT updates itself from the web interface. When a new version is out, an **Update** button appears in the header. You can also look yourself under *System → UniWRT Theme → Check for updates*.
+
+The update downloads the new release's own installer, verifies it against the release's `SHA256SUMS`, and installs the same type and edition you have now. A standalone install keeps the old files in memory until the new ones are verified, and puts them back if anything fails to copy.
+
+It is **refused, with nothing changed**, when it would be risky:
+
+| Reason | |
+|---|---|
+| OpenWrt version | The release was not tested with it (snapshots included) |
+| Space | Not enough free flash, or not enough free memory to unpack safely |
+| Storage | Read-only, or running from RAM (failsafe, or still starting up) |
+| Busy | Another package installation or firmware upgrade is running |
+| Installation | UniWRT is installed twice, or was built into the firmware |
+| Other packages | `apk` / `opkg` would also change packages that are not UniWRT's |
+| The release | The author marked it as needing a manual update, or your version is too old to jump to it |
+
+After updating **to** v2.0.64 by hand, sign out of LuCI and in again once, so your session gets permission to use the button.
+
 ### Package install
 
 Download the package for your OpenWrt release from the [latest release](https://github.com/ox1d3x3/uniwrt-luci/releases/latest), copy it to the router (for example to `/tmp`), then install it:
 
 | OpenWrt | Package manager | File |
 |---|---|---|
-| **25.12** and newer | apk | `luci-theme-uniwrt-<version>-r1.apk` |
-| **24.10** | opkg | `luci-theme-uniwrt_<version>-r1_all.ipk` |
+| **25.12** and newer | apk | `luci-theme-uniwrt-<version>-r<build>.apk` |
+| **24.10** | opkg | `luci-theme-uniwrt_<version>-r<build>_all.ipk` |
 | **23.05** | opkg | `luci-theme-uniwrt_<version>_all.ipk` |
 
 ```sh
@@ -233,7 +268,7 @@ apk add --allow-untrusted /tmp/luci-theme-uniwrt-[0-9]*.apk
 opkg install /tmp/luci-theme-uniwrt_*_all.ipk
 ```
 
-For the **Full edition**, also install `luci-theme-uniwrt-full` from the same release (`luci-theme-uniwrt-full-<version>-r1.apk`, or `luci-theme-uniwrt-full_<version>…_all.ipk`).
+For the **Full edition**, also install `luci-theme-uniwrt-full` from the same release (`luci-theme-uniwrt-full-<version>-r<build>.apk`, or `luci-theme-uniwrt-full_<version>…_all.ipk`).
 
 Not sure which you have? Run `command -v apk` on the router — if it prints a path, use the `.apk`. `--allow-untrusted` is needed because the package comes from GitHub rather than a signed OpenWrt feed.
 
@@ -274,6 +309,7 @@ Open *System → UniWRT Theme* in the web interface, or edit `/etc/config/uniwrt
 | `status_bar` | `0` · `1` | `1` | Show the live status bar in the header |
 | `overview` | `0` · `1` | `1` | Show the UniWRT dashboard in the menu |
 | `internet_light` | `0` · `1` | `1` | Green/red Internet light in the header (pings `1.1.1.1` every 30 s while LuCI is open) |
+| `ota_check` | `0` · `1` | `1` | Ask GitHub once a day, while LuCI is open, for the newest UniWRT version and show the update button |
 | `rail_collapsed` | `0` · `1` | `0` | Start with the sidebar collapsed on desktop |
 | `menu_expanded` | `0` · `1` | `0` | Open one section at a time (0), or start with all sections open and toggle each independently (1) |
 | `netmap_interval` | `3` – `60` | `5` | Seconds between Network Map refreshes while the map is open |
@@ -372,7 +408,13 @@ rm -f /tmp/luci-indexcache* /tmp/luci-modulecache/*
 <summary><b>Does the theme make any external requests?</b></summary>
 <br>
 
-No. All assets are served from the router, and every figure on the dashboard comes from your device over `ubus`. There are no web fonts, CDNs, analytics or update checks.
+No fonts, scripts, analytics or telemetry are loaded from anywhere: all assets are served from the router, and every figure on the dashboard comes from your device over `ubus`. The router itself makes three small requests, none of which carry any data about you:
+
+- the **Internet light** pings `1.1.1.1` (or `8.8.8.8`) every 30 seconds while LuCI is open in a visible tab
+- the **update check** downloads one small text file from this project's GitHub releases once a day while LuCI is open
+- **Check Internet** runs only when you press it
+
+Switch the first two off under *System → UniWRT Theme*.
 </details>
 
 ---
@@ -423,6 +465,7 @@ luci-theme-uniwrt/
 ├── ucode/template/themes/uniwrt/    header.ut, footer.ut, sysauth.ut, version
 └── root/                            default config, uci-defaults, menu and ACL entries
 scripts/make-standalone.sh           cuts the standalone archive from the built .ipk
+scripts/make-ota-manifest.sh         writes uniwrt-ota.txt, which the update button reads (settings: .github/ota.conf)
 tests/test-apply.sh                  tests uniwrt-apply.sh in a simulated router
 tests/setup-openwrt-tools.sh         builds OpenWrt's BusyBox, uci and apk for those tests
 qa-static.sh                         static checks run in CI

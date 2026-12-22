@@ -382,6 +382,12 @@ asu_list() {
 		sed 's/[@~<>=].*//' "$UNIWRT_ROOT/etc/apk/world" | grep -qx "$p" && echo "$p"
 	done; true
 }
+# the update button reads apk's plan to refuse anything that touches other packages
+"$APK_BIN" mkpkg --info name:luci-theme-uniwrt --info version:99.0.1-r9 --info arch:noarch --info description:stub --output "$T/theme99.apk" >/dev/null
+"$APK_BIN" mkpkg --info name:other --info version:1-r1 --info arch:noarch --info description:stub --output "$T/other.apk" >/dev/null
+UNIWRT_ROOT="$UNIWRT_ROOT" "$BB/apk" add --allow-untrusted --simulate "$T/theme99.apk" "$T/other.apk" > "$T/out" 2>&1
+check "real apk's dry run reads as expected" test "$(sed -n 's/^([0-9 ]*\/[0-9]*) [A-Za-z]* \([^ ]*\).*/\1/p' "$T/out" | sort | tr '\n' ' ')" = "luci-theme-uniwrt other "
+check "…and changed nothing" bash -c "! grep -q '^V:99' '$UNIWRT_ROOT/lib/apk/db/installed'"
 if asu_list | grep -qx luci-theme-uniwrt; then ok "before: the theme is in the upgrade request"; else bad "before: the theme is in the upgrade request"; fi
 check "migration succeeds" run --file "$ARCHIVE"
 if [ -f "$UNIWRT_ROOT/lib/apk/db/installed" ] && ! asu_list | grep -qx luci-theme-uniwrt; then ok "after: the theme is NOT in the upgrade request"; else bad "after: the theme is NOT in the upgrade request"; fi
@@ -430,6 +436,8 @@ check "Traffic Map files removed" [ ! -e "$UNIWRT_ROOT/usr/share/rpcd/ucode/uniw
 check "theme files still present" all_present
 check "uninstall after Full leaves nothing" bash -c "cp '$ADDON_IN' '$D/luci-theme-uniwrt-full.tar.gz' && ( cd '$D' && sha256sum luci-theme-uniwrt-standalone.tar.gz luci-theme-uniwrt-full.tar.gz > SHA256SUMS ) && PATH='$BB' '$BUSYBOX' sh '$SCRIPT' --file '$D/luci-theme-uniwrt-standalone.tar.gz' --full >/dev/null 2>&1 && PATH='$BB' '$BUSYBOX' sh '$SCRIPT' --uninstall >/dev/null 2>&1 && [ ! -e '$UNIWRT_ROOT/usr/share/rpcd/ucode/uniwrt-traffic' ] && [ ! -e '$UNIWRT_ROOT/www/luci-static/uniwrt/geo/worldmap.json' ]"
 fi
+
+[ -z "$ADDON_IN" ] || . "$HERE/ota-sections.sh"
 
 echo
 echo "passed: $pass  failed: $fail"

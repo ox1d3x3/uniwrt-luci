@@ -21,6 +21,7 @@ on:
       - '.github/workflows/build.yml'
       - 'qa-static.sh'
       - 'uniwrt-apply.sh'
+      - '.github/ota.conf'
       - 'scripts/**'
       - 'tests/**'
       - 'README.md'
@@ -31,6 +32,7 @@ on:
       - '.github/workflows/build.yml'
       - 'qa-static.sh'
       - 'uniwrt-apply.sh'
+      - '.github/ota.conf'
       - 'scripts/**'
       - 'tests/**'
   workflow_dispatch:
@@ -203,6 +205,8 @@ jobs:
           cp -v uniwrt-apply.sh release/
           test "$(find release -type f \( -name '*.ipk' -o -name '*.apk' \) | wc -l)" -ge 1 || {
             echo "::error::No package assets found"; exit 1; }
+          sh scripts/make-ota-manifest.sh "$(tr -d '[:space:]' < luci-theme-uniwrt/ucode/template/themes/uniwrt/version)" release release/uniwrt-ota.txt
+          cat release/uniwrt-ota.txt
           ( cd release && sha256sum -- * > SHA256SUMS )
           ls -la release
 
@@ -262,9 +266,9 @@ jobs:
 
           | OpenWrt version | Package manager | Asset |
           |---:|:---:|:---|
-          | 25.12.x and newer | apk | `luci-theme-uniwrt-<version>-r1.apk` |
-          | 24.10.x | opkg | `luci-theme-uniwrt_*-r1_all.ipk` |
-          | 23.05.x | opkg | `luci-theme-uniwrt_*_all.ipk` (no `-r1`) |
+          | 25.12.x and newer | apk | `luci-theme-uniwrt-<version>-r<build>.apk` |
+          | 24.10.x | opkg | `luci-theme-uniwrt_<version>-r<build>_all.ipk` |
+          | 23.05.x | opkg | `luci-theme-uniwrt_<version>_all.ipk` (no `-r…`) |
 
           ```sh
           apk add --allow-untrusted ./luci-theme-uniwrt-[0-9]*.apk  # 25.12+
