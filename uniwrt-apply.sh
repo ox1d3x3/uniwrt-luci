@@ -628,10 +628,14 @@ do_package() {
 		if command -v apk >/dev/null 2>&1; then apk del luci-theme-uniwrt-full; else opkg remove luci-theme-uniwrt-full; fi
 	fi
 	adopt_unisense package
+	# packages up to 2.1.0 did not list the settings as the user's own file, and
+	# opkg then replaces them with the new defaults
+	[ -f "$TMP/uniwrt.config" ] || [ ! -f "$R$CONFIG" ] || cp -p "$R$CONFIG" "$TMP/uniwrt.config"
 	say "Installing $*"
 	if command -v apk >/dev/null 2>&1; then apk add --allow-untrusted "$@" || die "apk could not install UniWRT (see above)."
 	else opkg install "$@" || die "opkg could not install UniWRT (see above)."; fi
 	pkg_installed || die "The package manager finished, but $PKG is not installed."
+	if [ -f "$TMP/uniwrt.config" ]; then cp -p "$TMP/uniwrt.config" "$R$CONFIG"; rm -f "$R$CONFIG-opkg" "$R$CONFIG.apk-new"; fi
 	uci -q set luci.themes.UniWRT=/luci-static/uniwrt
 	[ "$KEEPTHEME" = 1 ] || uci -q set luci.main.mediaurlbase=/luci-static/uniwrt
 	uci -q commit luci

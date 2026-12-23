@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.1.1 — Package installs keep their settings.** Updating UniWRT as a package on OpenWrt 23.05 and 24.10 no longer resets it, and removing the package cleans up after itself.
 - **v2.1.0 — works with UniSense.** For access points behind an OPNsense firewall with [UniSense](https://github.com/ox1d3x3/unisense): connect with one button, and every Wi-Fi device appears under its access point on the firewall's map, while this router's own map shows the names and addresses OPNsense knows. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.0.68 — Fixes from the first Dev Logs reports.** Renamed devices stay out of the report, *Update OpenWrt* selects the new version, and new pages appear in the menu right after an update.
 - **v2.0.67 — Dev Logs.** See how fast and stable UniWRT runs on your router, and export a report to attach to an issue when something is slow or breaks. Recorded in your browser, so it adds no load on the router.
@@ -549,6 +550,7 @@ luci-theme-uniwrt/
 ├── ucode/template/themes/uniwrt/    header.ut, footer.ut, sysauth.ut, version
 └── root/                            default config, uci-defaults, menu and ACL entries
 scripts/make-standalone.sh           cuts the standalone archive from the built .ipk
+scripts/check-packages.py            makes sure the built packages keep settings and clean up on removal
 scripts/make-ota-manifest.sh         writes uniwrt-ota.txt, which the update button reads (settings: .github/ota.conf)
 tests/test-apply.sh                  tests uniwrt-apply.sh in a simulated router
 tests/unisense/                      tests the UniSense connection on the rpcd, uhttpd and ucode each release ships

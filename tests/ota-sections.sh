@@ -139,12 +139,15 @@ mkdir -p "$UNIWRT_ROOT/proc/100" "$UNIWRT_ROOT/proc/200" "$UNIWRT_ROOT/proc/12"
 printf 'Name:\tuhttpd\nVmSize:\t9000 kB\nVmRSS:\t3100 kB\n' > "$UNIWRT_ROOT/proc/100/status"
 printf 'Name:\ttailscaled\nVmSize:\t1356000 kB\nVmRSS:\t48200 kB\n' > "$UNIWRT_ROOT/proc/200/status"
 printf 'Name:\tkworker/0:1\n' > "$UNIWRT_ROOT/proc/12/status"
+# what a connected UniSense firewall sent, as the helper writes it
+mkdir -p "$UNIWRT_ROOT/tmp/unisense"
+echo '{ "sig": "ab12", "at": 1, "names": { "aa:bb:cc:00:00:01": [ "Attic \"Big\" Sensor", "192.168.1.50" ], "aa:bb:cc:00:00:02": [ "", "fe80::3" ] } }' > "$UNIWRT_ROOT/tmp/unisense/names.json"
 check "test Wi-Fi name is stored" [ "$(uciget wireless.r1.ssid)" = "Zed's Place" ]
 for x in logread top; do [ -e "$BB/$x" ] && mv "$BB/$x" "$BB/$x.saved"; done
 cat > "$BB/logread" <<'EOF'
 #!/bin/sh
 echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash for 192.168.1.23 aa:bb:cc:dd:ee:ff fe80::1234:5678 on My/Wi*Fi [5G] by Mahabubs-iPhone.home"
-echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash on Zed's Place near Kitchen-Tablet and Garage-Camera"
+echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash on Zed's Place near Kitchen-Tablet and Garage-Camera and Attic \"Big\" Sensor"
 echo "Tue Dec 22 10:00:00 2026 daemon.err uhttpd[1]: crash $(printf '%0160d' 0) Kitchen-Tablet"
 echo "Tue Dec 22 10:00:01 2026 kern.err kernel: Out of memory: Killed process 12 (dnsmasq)"
 echo "Tue Dec 22 10:00:02 2026 daemon.err uhttpd[1]: luci: accepted login on / for root"
@@ -166,7 +169,7 @@ check "memory in use, not reserved, biggest first" [ "$(sed -n '/^\[memory by pr
 check "UniWRT settings are listed" has "uniwrt.global=global"
 check "renamed devices are only counted" has "renamed devices: 1"
 check "memory problems are included" has "Out of memory"
-for x in 192.168.1.23 aa:bb:cc fe80:: Mahabubs-iPhone 'My/Wi*Fi' "Zed's" Kitc Garage ac3dfa topsecret123 hunter2 me@isp private.example accepted; do check "not in the report: $x" hasnt "$x"; done
+for x in 192.168.1.23 aa:bb:cc fe80:: Mahabubs-iPhone 'My/Wi*Fi' "Zed's" Kitc Garage Attic ac3dfa topsecret123 hunter2 me@isp private.example accepted; do check "not in the report: $x" hasnt "$x"; done
 for x in logread top; do mv -f "$BB/$x" "$T/$x.stub"; [ -e "$BB/$x.saved" ] && mv "$BB/$x.saved" "$BB/$x"; done
 
 SECTION="18. update button: packages"; echo "== 18. update button: packages =="
@@ -177,7 +180,8 @@ cat > "$BB/apk" <<EOF
 echo "\$*" >> "\$UNIWRT_ROOT/apk.log"
 case "\$*" in
   *--simulate*) cat "$T/plan" ;;
-  "add "*) echo $NEW > "\$UNIWRT_ROOT/usr/share/ucode/luci/template/themes/uniwrt/version" ;;
+  # packages up to 2.1.0 let opkg replace the settings with the new defaults
+  "add "*) echo $NEW > "\$UNIWRT_ROOT/usr/share/ucode/luci/template/themes/uniwrt/version"; echo "config global 'global'" > "\$UNIWRT_ROOT/etc/config/uniwrt" ;;
   "info -e "*) grep -qx "P:\$3" "\$UNIWRT_ROOT/lib/apk/db/installed" ;;
 esac
 EOF
@@ -190,9 +194,10 @@ pkg_root() {
 	( cd "$FAKE_GH/v$NEW" && for f in luci-theme-uniwrt-$NEW-r9.apk luci-theme-uniwrt-full-$NEW-r9.apk luci-i18n-uniwrt-es-0.1.apk luci-i18n-uniwrt-zh-cn-0.1.apk; do echo "$f" > "$f"; done; sha256sum -- * > "$T/sums"; cp "$T/sums" SHA256SUMS )
 	printf '%s\n' "(1/2) Upgrading luci-theme-uniwrt ($OLD-r1 -> $NEW-r9)" "(2/2) Upgrading luci-theme-uniwrt-full ($OLD-r1 -> $NEW-r9)" "OK: 20 MiB in 150 packages" > "$T/plan"
 }
-pkg_root; ota check force; settle
+pkg_root; echo "	option accent '#123456'" >> "$UNIWRT_ROOT/etc/config/uniwrt"; ota check force; settle
 check "package install recognised" is 's["type"], s["edition"], s["pm"], s["block"]' "('package', 'full', 'apk', [])"
 ota start; settle; check "package update succeeds" is 's["run"]["state"], s["version"]' "('done', '$NEW')"
+check "package update keeps the settings" grep -q "#123456" "$UNIWRT_ROOT/etc/config/uniwrt"
 check "same packages: theme, Full, Spanish; not Chinese" bash -c "l=\$(grep '^add --allow-untrusted \./' '$UNIWRT_ROOT/apk.log'); case \"\$l\" in *zh-cn*) exit 1 ;; *uniwrt-$NEW*uniwrt-full-$NEW*uniwrt-es-*) exit 0 ;; *) exit 1 ;; esac"
 pkg_root; echo "(3/3) Purging dnsmasq (2.90-r1)" >> "$T/plan"; ota check force; settle; ota start; settle
 check "a plan touching other packages is rejected" is 's["run"]["state"], s["version"], "dnsmasq" in s["run"]["line"]' "('failed', '$OLD', True)"

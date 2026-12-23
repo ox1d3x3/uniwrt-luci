@@ -114,6 +114,9 @@ jobs:
           docker run --rm --entrypoint bash -e PACKAGE -e FEEDNAME -e SDK_RELEASE -e THEME_RELEASE -e EXT \
             -v "$PWD:/feed:ro" -v "$PWD/dist:/out" "$SDK_IMAGE" /feed/scripts/build-sdk.sh
 
+      - name: Check that the packages are complete
+        run: python3 scripts/check-packages.py dist/luci-theme-uniwrt*.${{ matrix.extension }}
+
       - name: Build standalone archive
         if: matrix.standalone
         shell: bash

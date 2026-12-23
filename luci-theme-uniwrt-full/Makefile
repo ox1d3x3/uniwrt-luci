@@ -22,8 +22,6 @@ PKG_MAINTAINER:=ox1d3x3 <https://github.com/ox1d3x3>
 
 CONFIG_LUCI_CSSTIDY:=
 
-include $(TOPDIR)/feeds/luci/luci.mk
-
 define Package/luci-theme-uniwrt-full/postinst
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] || {
@@ -42,5 +40,10 @@ define Package/luci-theme-uniwrt-full/postrm
 }
 exit 0
 endef
+
+# luci.mk builds the package at its very end: everything the package should have
+# must be defined above this line, or it is silently left out
+# (scripts/check-packages.py makes sure of it).
+include $(TOPDIR)/feeds/luci/luci.mk
 
 # call BuildPackage - OpenWrt buildroot signature
