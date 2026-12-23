@@ -136,6 +136,37 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  test-unisense:
+    name: UniSense connection on OpenWrt ${{ matrix.release }}'s own services
+    needs: qa
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ['23.05.6', '24.10.6', '25.12.4']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libjson-c-dev libssl-dev zlib1g-dev libmd-dev iproute2
+
+      - name: Build ubus, uci, ucode, rpcd and uhttpd as this release pins them
+        run: bash tests/unisense/build-services.sh "v${{ matrix.release }}" "$RUNNER_TEMP/owrt"
+
+      - name: Fetch UniSense (its own client uses the pairing code too)
+        run: git clone -q --depth 1 https://github.com/ox1d3x3/unisense.git "$RUNNER_TEMP/unisense"
+
+      - name: Pair, ask, refuse, disconnect
+        run: |
+          src="$RUNNER_TEMP/unisense"
+          [ -f "$src/misc/theme-unisense/src/opnsense/scripts/unisense/accesspoints.py" ] || { echo "::warning::this UniSense has no access point client yet"; src=""; }
+          sudo env "PATH=$PATH" python3 tests/unisense/test.py "$RUNNER_TEMP/owrt" $src
+
   test-standalone:
     name: Test standalone install (OpenWrt BusyBox, uci, apk)
     needs: build
@@ -177,7 +208,7 @@ jobs:
 
   release:
     name: Publish GitHub release
-    needs: [build, test-standalone]
+    needs: [build, test-standalone, test-unisense]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -203,6 +234,7 @@ jobs:
           test -f release/luci-theme-uniwrt-standalone.tar.gz || {
             echo "::error::Standalone archive missing"; exit 1; }
           cp -v uniwrt-apply.sh release/
+          sh scripts/make-connect.sh release/unisense-connect.sh
           test "$(find release -type f \( -name '*.ipk' -o -name '*.apk' \) | wc -l)" -ge 1 || {
             echo "::error::No package assets found"; exit 1; }
           sh scripts/make-ota-manifest.sh "$(tr -d '[:space:]' < luci-theme-uniwrt/ucode/template/themes/uniwrt/version)" release release/uniwrt-ota.txt

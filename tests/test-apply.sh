@@ -355,6 +355,21 @@ check "all theme files present" all_present
 rm -f "$BB/opkg"
 done
 
+if [ -n "$UCI_BIN" ]; then
+SECTION="12g. the UniSense connection"; echo "== 12g. the UniSense connection =="
+us_login() { printf "config rpcd\n\toption timeout 30\n\nconfig login\n\toption username 'root'\n\toption password '\$p\$root'\n\nconfig login 'unisense'\n\toption username 'unisense'\n\toption password '\$1\$\$abc'\n\tlist read 'unisense-ap'\n" > "$UNIWRT_ROOT/etc/config/rpcd"; }
+pkg_root 17; us_login; apk_stub ok; sed -i 's|^  del).*|&\n        "'"$BB"'/uci" -q delete rpcd.unisense; "'"$BB"'/uci" -q commit rpcd|' "$BB/apk"
+echo x > "$UNIWRT_ROOT/lib/upgrade/keep.d/unisense-ap"
+check "switch to standalone succeeds" run --file "$ARCHIVE"
+check "…the package's removal did end it (test of the test)" grep -q '^apk del' "$UNIWRT_ROOT/apk.log"
+check "…and the connection is kept" grep -q "abc" "$UNIWRT_ROOT/etc/config/rpcd"
+check "…the helper is UniWRT's now" bash -c "[ ! -e '$UNIWRT_ROOT/lib/upgrade/keep.d/unisense-ap' ] && [ -s '$UNIWRT_ROOT/usr/share/rpcd/ucode/unisense-ap' ] && grep -qx /usr/share/rpcd/ucode/unisense-ap '$UNIWRT_ROOT/$KEEP'"
+rm -f "$BB/apk"
+check "updating keeps it too" bash -c "PATH='$BB' '$BUSYBOX' sh '$SCRIPT' --file '$ARCHIVE' >/dev/null 2>&1 && grep -q abc '$UNIWRT_ROOT/etc/config/rpcd'"
+check "uninstall succeeds" run --uninstall
+check "…and ends the connection, nothing else" bash -c "! grep -q unisense '$UNIWRT_ROOT/etc/config/rpcd' && grep -q \"'root'\" '$UNIWRT_ROOT/etc/config/rpcd' && [ ! -e '$UNIWRT_ROOT/usr/share/rpcd/ucode/unisense-ap' ]"
+fi
+
 if [ -n "${APK_BIN:-}" ] && [ -n "${PKG_APK:-}" ]; then
 SECTION="12e. REAL apk: migrating the real 25.12 package"; echo "== 12e. REAL apk: migrating the real 25.12 package =="
 new_root 17; mkdir -p "$UNIWRT_ROOT/etc/apk"

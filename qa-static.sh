@@ -30,6 +30,13 @@ else
   bad "sidebar behaviour (see above)"
 fi
 
+echo "== Names from UniSense =="
+if [ -n "$NODE" ] && "$NODE" tests/test-unisense-names.js; then
+  ok "the Network Map shows the names and addresses a UniSense firewall sent"
+else
+  bad "names from UniSense (see above)"
+fi
+
 echo "== JSON validity =="
 while IFS= read -r f; do
   if python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f" 2>/tmp/jsonerr; then ok "$f"; else bad "$f"; cat /tmp/jsonerr; fi
@@ -95,6 +102,11 @@ SH="$(command -v busybox >/dev/null && echo 'busybox sh' || echo sh)"
 for f in uniwrt-apply.sh scripts/make-standalone.sh scripts/make-ota-manifest.sh tests/ota-sections.sh "$PKG_DIR"/root/usr/libexec/* "$PKG_DIR"/root/etc/uci-defaults/*; do
   if $SH -n "$f" 2>/tmp/sherr; then ok "$f"; else bad "$f"; cat /tmp/sherr; fi
 done
+
+if sh scripts/make-connect.sh /tmp/unisense-connect.sh >/dev/null && $SH -n /tmp/unisense-connect.sh; then ok "unisense-connect.sh (with the package's own helper in it)"; else bad "unisense-connect.sh"; fi
+if grep -nE "(getWirelessDevices|network\.wireless|'iwinfo'|'luci-rpc'|'session')" luci-theme-uniwrt/root/usr/share/rpcd/ucode/unisense-ap | grep -v '//'; then
+  bad "unisense-ap asks rpcd itself (hangs) or reads the wireless configuration (has the Wi-Fi password)"
+else ok "unisense-ap reads neither the wireless configuration nor rpcd's own objects"; fi
 
 if bash -n scripts/build-sdk.sh; then ok "scripts/build-sdk.sh"; else bad "scripts/build-sdk.sh"; fi
 

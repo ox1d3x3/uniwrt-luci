@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.1.0 — works with UniSense.** For access points behind an OPNsense firewall with [UniSense](https://github.com/ox1d3x3/unisense): connect with one button, and every Wi-Fi device appears under its access point on the firewall's map, while this router's own map shows the names and addresses OPNsense knows. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.0.68 — Fixes from the first Dev Logs reports.** Renamed devices stay out of the report, *Update OpenWrt* selects the new version, and new pages appear in the menu right after an update.
 - **v2.0.67 — Dev Logs.** See how fast and stable UniWRT runs on your router, and export a report to attach to an issue when something is slow or breaks. Recorded in your browser, so it adds no load on the router.
 - **v2.0.66 — updates on the home page.** A new Updates card shows UniWRT and OpenWrt versions side by side. The router checks for both every night at 12 am, warns you with the details, and lets you start the update with a click.
@@ -161,6 +162,10 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
 - Tap any device to rename it or pick its icon (CCTV, TV, appliance, IoT, …); choices are saved on the router and kept across upgrades
 - Disconnect a Wi-Fi device, or block it from every Wi-Fi network of the router (saved in the standard Wi-Fi MAC filter, so it survives restarts). Blocked devices are listed at the top of the map, where they can be allowed again
 - Built for low-end routers: one small batched request per refresh, nothing polled when the page is closed or the tab is in the background, all drawing done in your browser
+
+**With an OPNsense firewall** — [UniSense](#with-an-opnsense-firewall-unisense)
+- One button connects an access point to UniSense: its Network Map places every Wi-Fi device under the right access point, with network, band, signal and link speed
+- This router's own map shows the device names and addresses the firewall knows, which an access point cannot find out itself
 
 **Traffic Map** — Full edition
 - World map of where this router's internet traffic goes right now: countries light up by how much they carry, with animated arcs from your country to the busiest ones
@@ -291,6 +296,32 @@ After updating **to** v2.0.64 by hand, sign out of LuCI and in again once, so yo
 The installer adds one line to the router's scheduled tasks (`/etc/crontabs/root`), which runs the check at 12 am in the router's time zone, spread over the first five minutes so that not every router asks at the same second. Uninstalling removes the line again, and other scheduled tasks are left alone. With *Tell me about new versions* off, the check does nothing.
 
 UniWRT never flashes firmware itself. For an OpenWrt update it checks that a firmware for your model exists, that UniWRT is tested with that OpenWrt series and is installed standalone, and then hands over to OpenWrt's own **Attended Sysupgrade**, which builds the firmware with your packages and asks before installing. Snapshot builds have no version number to compare, so they are not checked.
+
+### With an OPNsense firewall (UniSense)
+
+[UniSense](https://github.com/ox1d3x3/unisense) is an OPNsense theme by the same author, with a Network Map of its own. A firewall cannot see Wi-Fi, and an access point does not know device names. Connected, each tells the other what it is missing.
+
+1. On the access point: *System → UniWRT Theme → UniSense firewall → Connect to UniSense*. Copy the code.
+2. In OPNsense (UniSense 1.45 or newer): *Lobby → Network Map → Access points*. Paste it and press **Connect**.
+
+Repeat for every access point. It works for any number up to 16, on OpenWrt 23.05, 24.10 and 25.12.
+
+**What UniSense may do.** The button makes a separate account called `unisense` with a random key, of which only a hash is stored. It may make two calls and is refused everything else:
+
+| Call | |
+|---|---|
+| `unisense.ap status` | Read: this router's model, versions, uptime, load and memory, its Wi-Fi network names and channels, and the MAC address, signal, link speed and byte count of each connected device |
+| `unisense.ap names` | Write: the names and addresses of your devices, kept in memory for this router's own map |
+
+Wi-Fi passwords are never read by it. The router asks nothing by itself and sends nothing to the internet; UniSense asks once every 30 seconds while its map is open. *Disconnect* on the same page ends the access at once.
+
+**Without UniWRT.** Any OpenWrt access point with LuCI can connect too. Run this on it over SSH and paste the code it prints:
+
+```sh
+wget -T 20 -O /tmp/unisense-connect.sh https://github.com/ox1d3x3/uniwrt-luci/releases/latest/download/unisense-connect.sh && sh /tmp/unisense-connect.sh
+```
+
+`sh /tmp/unisense-connect.sh --remove` undoes it. UniSense shows the same for such an access point; the names on the router's own map are part of UniWRT.
 
 ### Reporting a slow or unstable router
 
@@ -520,6 +551,8 @@ luci-theme-uniwrt/
 scripts/make-standalone.sh           cuts the standalone archive from the built .ipk
 scripts/make-ota-manifest.sh         writes uniwrt-ota.txt, which the update button reads (settings: .github/ota.conf)
 tests/test-apply.sh                  tests uniwrt-apply.sh in a simulated router
+tests/unisense/                      tests the UniSense connection on the rpcd, uhttpd and ucode each release ships
+scripts/make-connect.sh              builds unisense-connect.sh (the connection for OpenWrt without UniWRT)
 tests/setup-openwrt-tools.sh         builds OpenWrt's BusyBox, uci and apk for those tests
 qa-static.sh                         static checks run in CI
 uniwrt-apply.sh                      on-router installer (standalone / package / uninstall)

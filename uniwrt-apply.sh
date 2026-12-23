@@ -357,6 +357,8 @@ do_install() {
 		fresh=0
 		say "Removing the $PKG package (replaced by the standalone install)"
 		[ -f "$R$CONFIG" ] && cp -p "$R$CONFIG" "$TMP/uniwrt.config"
+		# removing the package also ends a UniSense connection: keep it here
+		if uci -q get rpcd.unisense >/dev/null; then cp -p "$R/etc/config/rpcd" "$TMP/rpcd.config" || true; fi
 		if command -v apk >/dev/null 2>&1; then
 			apk del "$@" > "$TMP/pm.log" 2>&1 || {
 				cat "$TMP/pm.log" >&2
@@ -370,6 +372,7 @@ do_install() {
 		fi
 		migrated=1
 		[ -f "$TMP/uniwrt.config" ] && cp -p "$TMP/uniwrt.config" "$R$CONFIG"
+		[ -f "$TMP/rpcd.config" ] && cp -p "$TMP/rpcd.config" "$R/etc/config/rpcd"
 		# The whole point: the package must be gone from what sysupgrade reports.
 		still=0
 		for l in "$PKG" $EXTRA_PKGS; do pkg_installed "$l" && still=1; done
@@ -448,6 +451,7 @@ do_install() {
 	if grep -q 'daily)' "$OTA_HELPER" 2>/dev/null; then sh "$OTA_HELPER" cron on || true
 	elif grep -q 'uniwrt-ota daily' "$R/etc/crontabs/root" 2>/dev/null; then sed -i '/uniwrt-ota daily/d' "$R/etc/crontabs/root"; fi
 	drop_owut_remove
+	adopt_unisense
 	clear_caches
 
 	if [ "$EDITION" = full ]; then
@@ -474,7 +478,23 @@ do_install() {
 	say "Reload LuCI in your browser (Ctrl/Cmd+Shift+R)."
 }
 
+# unisense-connect.sh (the UniSense connection for OpenWrt without UniWRT) puts
+# the same two files in place: from now on they are UniWRT's.
+adopt_unisense() {
+	k="$R/lib/upgrade/keep.d/unisense-ap"
+	[ -f "$k" ] || return 0
+	rm -f "$k"
+	[ "${1:-}" != package ] || rm -f "$R/usr/share/rpcd/ucode/unisense-ap" "$R/usr/share/rpcd/acl.d/unisense-ap.json"
+}
+
 # ------------------------------------------------------------- uninstall ----
+
+# The account made for a UniSense firewall (System -> UniWRT Theme). Only a
+# real uninstall ends that connection, not a switch between the two installs.
+forget_unisense() {
+	if uci -q delete rpcd.unisense; then uci -q commit rpcd; fi
+	rm -rf "$R/tmp/unisense"
+}
 
 do_uninstall() {
 	standalone_installed || {
@@ -495,7 +515,6 @@ do_uninstall() {
 	uci -q delete luci.themes.UniWRT || true
 	leave_uniwrt_theme
 	uci -q commit luci
-
 	clear_caches
 	say "Done — UniWRT has been removed."
 }
@@ -608,6 +627,7 @@ do_package() {
 		say "Removing the Full edition add-on"
 		if command -v apk >/dev/null 2>&1; then apk del luci-theme-uniwrt-full; else opkg remove luci-theme-uniwrt-full; fi
 	fi
+	adopt_unisense package
 	say "Installing $*"
 	if command -v apk >/dev/null 2>&1; then apk add --allow-untrusted "$@" || die "apk could not install UniWRT (see above)."
 	else opkg install "$@" || die "opkg could not install UniWRT (see above)."; fi
@@ -853,7 +873,7 @@ fi
 
 case "$MODE" in
 	install)   do_install ;;
-	uninstall) do_uninstall ;;
+	uninstall) do_uninstall; forget_unisense ;;
 	status)    do_status ;;
 	package)   do_package ;;
 esac

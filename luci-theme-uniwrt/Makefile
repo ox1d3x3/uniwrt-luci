@@ -32,7 +32,12 @@ endef
 
 define Package/luci-theme-uniwrt/prerm
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || [ "$${PKG_UPGRADE}" = 1 ] || /usr/libexec/uniwrt-ota cron off 2>/dev/null
+[ -n "$${IPKG_INSTROOT}" ] || [ "$${PKG_UPGRADE}" = 1 ] || {
+	/usr/libexec/uniwrt-ota cron off 2>/dev/null
+	# the account made for a UniSense firewall
+	uci -q delete rpcd.unisense && uci -q commit rpcd
+	rm -rf /tmp/unisense
+}
 exit 0
 endef
 
