@@ -16,6 +16,7 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import ssl
 import subprocess
 import sys
@@ -172,7 +173,19 @@ def setup():
     p = start('rpcd')
     with open(T + '/rpcd.pid', 'w') as f:
         f.write(str(p.pid))
-    web(['-s', '0.0.0.0:%d' % HTTPS, '-C', T + '/crt', '-K', T + '/key'])
+    p = web(['-s', '0.0.0.0:%d' % HTTPS, '-C', T + '/crt', '-K', T + '/key'])
+    t = time.time()
+    while p.poll() is None and time.time() - t < 20:     # the bus can be ready before the web server is
+        try:
+            socket.create_connection(('127.0.0.1', HTTPS), 1).close()
+            break
+        except OSError:
+            time.sleep(0.1)
+    else:
+        print('FAIL  uhttpd did not start (exit code %s)\n%s' % (p.poll(), open(T + '/log').read()))
+        raise SystemExit(1)
+    if os.environ.get('SHOW_START'):
+        print('uhttpd was ready after %.2f s' % (time.time() - t))
     for _ in range(200):
         up = sh('ubus', 'list').stdout
         if 'unisense.ap' in up and 'hostapd.phy2-ap0' in up:
