@@ -527,8 +527,19 @@ def managing():
         subprocess.check_call(['ip', *c.split()])
     for m, port in (('02:0f:0f:00:00:01', 'lan1'), ('02:0f:0f:00:00:02', 'lan1'), ('02:0f:0f:00:00:0a', 'lan2'), ('02:0f:0f:00:00:0b', 'lan2')):
         subprocess.check_call(['bridge', 'fdb', 'replace', m, 'dev', port, 'master', 'dynamic'])
+    w = [x for x in mine('status')[1]['wired'] or [] if x[0].startswith('02:0f')]        # (the far ends talk too)
+    check('wired: what is on the other ports, not the way to the firewall', sorted(set(map(tuple, w))) == [('02:0f:0f:00:00:0a', 'lan2'), ('02:0f:0f:00:00:0b', 'lan2')], w)
+    # a bridge with VLANs has a device once for each of them (struct __fdb_entry; not every test machine's kernel can)
+    no = {x: int(open('/sys/class/net/br-lan/brif/%s/port_no' % x).read(), 16) for x in ('lan1', 'lan2')}
+    with open(T + '/fdb', 'wb') as f:
+        for m, port in (('01', 'lan1'), ('01', 'lan1'), ('0a', 'lan2'), ('0a', 'lan2'), ('0b', 'lan2'), ('0c', 'lan2'), ('0c', 'lan1'), ('0c', 'lan2')):
+            f.write(bytes.fromhex('020f0f0000' + m) + bytes([no[port], 0]) + (500).to_bytes(4, 'little') + bytes(4))
+        f.write(bytes.fromhex('02aa00000001') + bytes([no['lan2'], 1]) + bytes(8))
+    fdb = os.path.realpath('/sys/class/net/br-lan/brforward')
+    subprocess.check_call(['mount', '--bind', T + '/fdb', fdb])
     w = mine('status')[1]['wired']
-    check('wired: what is on the other ports, not the way to the firewall', sorted(map(tuple, w or [])) == [('02:0f:0f:00:00:0a', 'lan2'), ('02:0f:0f:00:00:0b', 'lan2')], w)
+    subprocess.check_call(['umount', fdb])
+    check('with VLANs: once each, and not one that is also on the way to the firewall', w == [['02:0f:0f:00:00:0a', 'lan2'], ['02:0f:0f:00:00:0b', 'lan2']], w)
     for x in ('lan1', 'lan2'):
         subprocess.check_call(['ip', 'link', 'del', x])
 

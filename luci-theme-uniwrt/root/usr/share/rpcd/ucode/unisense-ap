@@ -117,8 +117,15 @@ function wired(at) {
 		push(list, [ mac, port ]);
 	}
 	if (!up) return null;
-	for (let e in list)
-		if (e[1] != up && !stat(net + e[1] + '/phy80211') && device_mac(e[0]) && length(out) < MAX_STATIONS) push(out, e);
+	// a bridge with VLANs lists a device once for each of them: once is enough, and one that is
+	// also on the way to the firewall is not behind this router
+	let seen_at = {};
+	for (let e in list) if (e[1] == up) seen_at[e[0]] = true;
+	for (let e in list) {
+		if (seen_at[e[0]] || stat(net + e[1] + '/phy80211') || !device_mac(e[0]) || length(out) >= MAX_STATIONS) continue;
+		seen_at[e[0]] = true;
+		push(out, e);
+	}
 	return out;
 }
 
