@@ -32,10 +32,11 @@ if not os.environ.get('IN_NS'):
     os.execvp('unshare', ['unshare', '-m', '-n', '--propagation', 'private', sys.executable, *sys.argv])
 
 T = tempfile.mkdtemp(prefix='unisense-ap.')
-PSK = 'planted-wifi-password-4711'
+PSK = 'planted-' + os.urandom(6).hex()          # random: searched for in process lists, where this file's text may be too
 ENV = dict(os.environ, LD_LIBRARY_PATH=PREFIX + '/lib', PATH=PREFIX + '/bin:' + PREFIX + '/sbin:' + os.environ['PATH'],
            UNISENSE_UHTTPD=T + '/uhttpd', UNISENSE_UHTTPD_UBUS=PREFIX + '/lib/uhttpd_ubus.so',
-           UNISENSE_TLS_LIB=PREFIX + '/lib/libustream-ssl.so', ROUTER_STATE=T + '/state.json')
+           UNISENSE_TLS_LIB=PREFIX + '/lib/libustream-ssl.so', ROUTER_STATE=T + '/state.json',
+           UNISENSE_WIFI=T + '/wifi', UNISENSE_REBOOT=T + '/reboot', UNISENSE_HOSTAPD=T + '/hostapd')
 HTTP, HTTPS = 18080, 18443
 procs, npass, fails = [], 0, []
 
@@ -118,7 +119,88 @@ STATE = {
         'phy0-ap0': bss('Home', 2437, 6, {'aa:bb:cc:00:00:01': sta(-61, 1000, 2000), 'aa:bb:cc:00:00:02': sta(-70, 1, 2, authorized=False)}),
         'phy1-ap0': bss('Home', 5180, 36, {'AA:BB:CC:00:00:03': sta(-48, 5000000000, 7000000000)}),
         'phy2-ap0': bss('Café 6E <b>', 5975, 5, {}),
+    },
+    'iwinfo': {
+        'radio0': {'info': {'phy': 'phy0', 'hwmodes': ['b', 'g', 'n', 'ax'], 'htmodes': ['HT20', 'HT40', 'HE20', 'HE40'], 'country': 'AU', 'txpower': 20, 'channel': 6},
+                   'freqlist': [{'band': 2, 'channel': c, 'mhz': 2407 + 5 * c, 'restricted': False, 'active': c == 6} for c in range(1, 14)],
+                   'txpowerlist': [{'dbm': d, 'mw': 1, 'active': d == 20} for d in range(0, 21)],
+                   'survey': [{'mhz': 2437, 'noise': -90, 'active_time': 1000, 'busy_time': 400}],
+                   'scan': [{'ssid': 'Neighbour', 'bssid': '02:99:00:00:00:01', 'mode': 'Master', 'channel': 6, 'mhz': 2437, 'signal': -60, 'quality': 50, 'quality_max': 70}]},
+        'radio1': {'info': {'phy': 'phy1', 'hwmodes': ['ac', 'ax', 'n'], 'htmodes': ['HT20', 'HT40', 'VHT80', 'HE20', 'HE40', 'HE80', 'HE160'], 'country': 'AU', 'txpower': 23, 'channel': 36},
+                   'freqlist': [{'band': 5, 'channel': c, 'mhz': 5000 + 5 * c, 'restricted': c == 144, 'active': c == 36} for c in (36, 40, 44, 48, 52, 56, 100, 144, 149, 153)],
+                   'txpowerlist': [{'dbm': d, 'mw': 1} for d in range(0, 24)], 'survey': [], 'scan': []},
+        'radio2': {'info': {'phy': 'phy2', 'hwmodes': ['ax'], 'htmodes': ['HE20', 'HE80', 'HE160'], 'country': 'AU', 'txpower': 23},
+                   'freqlist': [{'band': 6, 'channel': c, 'mhz': 5950 + 5 * c, 'restricted': False} for c in (5, 21, 37)], 'txpowerlist': [], 'survey': [], 'scan': []},
     }}
+
+
+WIRELESS = '''config wifi-device 'radio0'
+	option type 'mac80211'
+	option path 'platform/soc/18000000.wifi'
+	option band '2g'
+	option channel '6'
+	option htmode 'HE20'
+	option country 'AU'
+	option cell_density '0'
+
+config wifi-iface 'default_radio0'
+	option device 'radio0'
+	option network 'lan'
+	option mode 'ap'
+	option ssid 'Home'
+	option encryption 'sae-mixed'
+	option key '%s'
+
+config wifi-device 'radio1'
+	option type 'mac80211'
+	option band '5g'
+	option channel '36'
+	option htmode 'HE80'
+	option country 'AU'
+	option txpower '20'
+
+config wifi-iface
+	option device 'radio1'
+	option network 'lan'
+	option mode 'ap'
+	option ssid 'Home'
+	option encryption 'psk2+ccmp'
+	option key '%s'
+	option ieee80211r '1'
+
+config wifi-iface 'office'
+	option device 'radio1'
+	option network 'lan'
+	option mode 'ap'
+	option ssid 'Office'
+	option encryption 'wpa2'
+	option auth_secret '%s'
+	option disabled '1'
+
+config wifi-iface 'uplink'
+	option device 'radio1'
+	option mode 'sta'
+	option ssid 'Upstream'
+	option key '%s'
+
+config wifi-device 'radio2'
+	option type 'mac80211'
+	option band '6g'
+	option channel '5'
+	option htmode 'HE160'
+	option disabled '1'
+
+config wifi-iface 'default_radio2'
+	option device 'radio2'
+	option network 'lan'
+	option mode 'ap'
+	option ssid 'Café 6E <b>'
+	option encryption 'sae'
+	option key '%s'
+''' % ((PSK,) * 5)
+
+
+START = {k: json.loads(json.dumps(v)) for k, v in STATE['bss'].items()}
 
 
 def write_state():
@@ -137,7 +219,18 @@ def setup():
         f.write("config rpcd\n\toption socket /var/run/ubus/ubus.sock\n\toption timeout 30\n\n"
                 "config login\n\toption username 'root'\n\toption password '$p$root'\n\tlist read '*'\n\tlist write '*'\n")
     with open(T + '/config/wireless', 'w') as f:
-        f.write("config wifi-iface 'default_radio0'\n\toption ssid 'Home'\n\toption encryption 'sae-mixed'\n\toption key '%s'\n" % PSK)
+        f.write(WIRELESS)
+    with open(T + '/config/network', 'w') as f:
+        f.write("config interface 'loopback'\n\toption device 'lo'\n\nconfig interface 'lan'\n\toption device 'br-lan'\n\toption proto 'static'\n\n"
+                "config interface 'guest'\n\toption proto 'none'\n\nconfig interface 'wan'\n\toption proto 'dhcp'\n\nconfig interface 'wan6'\n\toption proto 'dhcpv6'\n")
+    with open(T + '/wifi', 'w') as f:                    # what /sbin/wifi would do
+        f.write('#!/bin/sh\nexec %s/bin/ucode -L %s/lib/ucode %s/wifi.uc "$@"\n' % (PREFIX, PREFIX, HERE))
+    with open(T + '/reboot', 'w') as f:
+        f.write('#!/bin/sh\necho reboot >> %s/state.json.calls\n' % T)
+    with open(T + '/hostapd', 'w') as f:                 # hostapd -vsae, -vowe
+        f.write('#!/bin/sh\n[ "$1" = -vsae ] || [ "$1" = -vowe ]\n')
+    for f in ('wifi', 'reboot', 'hostapd'):
+        os.chmod(T + '/' + f, 0o755)
     with open(T + '/config/uhttpd', 'w') as f:
         f.write("config uhttpd 'main'\n\tlist listen_http '0.0.0.0:%d'\n\tlist listen_https '0.0.0.0:%d'\n\toption cert '%s/crt'\n\toption key '%s/key'\n"
                 "\toption ubus_prefix '/ubus'\n" % (HTTP, HTTPS, T, T))
@@ -199,6 +292,264 @@ def web(tls):
     return start('uhttpd', '-f', '-h', T + '/www', '-u', '/ubus', '-p', '0.0.0.0:%d' % HTTP, *tls)
 
 
+def calls():
+    f = T + '/state.json.calls'
+    return open(f).read().splitlines() if os.path.exists(f) else []
+
+
+def forget():
+    if os.path.exists(T + '/state.json.calls'):
+        os.unlink(T + '/state.json.calls')
+
+
+def wait(f, secs=10):
+    t = time.time()
+    while time.time() - t < secs:
+        if f():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def conf():
+    return open(T + '/config/wireless').read()
+
+
+def aged(token, secs):
+    """the undo timer, as if it had been set earlier: a sleep that already ran for some time"""
+    for p in subprocess.run(['pgrep', '-f', '^sleep 90$'], capture_output=True, text=True).stdout.split():
+        os.kill(int(p), 15)
+
+
+def managing():
+    def mine(method, args=None):
+        return rpc(sid, 'unisense.ap', method, args)
+
+    def change(ops, rev=None):
+        return mine('wifi_set', {'rev': rev or mine('wifi')[1]['rev'], 'ops': ops})[1]
+
+    BAD = ['ff:ff:ff:ff:ff:ff', '00:00:00:00:00:00', '01:00:5e:00:00:01', '33:33:00:00:00:01', '', 'x', None, 5, ['aa:bb:cc:00:00:01'], {}]
+    # ---- the permission
+    shutil.rmtree('/tmp/unisense-undo', ignore_errors=True)
+    MANAGE = [('wifi', {}), ('wifi_set', {'rev': 'x', 'ops': []}), ('wifi_keep', {'token': '0' * 16}), ('wifi_undo', {'token': '0' * 16}),
+              ('wifi_key', {'id': 'default_radio0'}), ('block', {'macs': [], 'secs': 60}), ('kick', {'mac': 'aa:bb:cc:00:00:01'}), ('reboot', {})]
+    d = local('pair')
+    sid = sign_in(decode(d['code'])['k'])
+    check('a plain code: status, no managing', d['manage'] is False and mine('status')[1]['manage'] is False and mine('status')[1]['api'] == 2 and local('info')['manage'] is False)
+    ok = [m for m, a in MANAGE if mine(m, a)[0] == 0]
+    check('without the permission rpcd refuses every managing call', not ok, ok)
+    check('and Wi-Fi details from iwinfo', rpc(sid, 'iwinfo', 'scan', {'device': 'radio0'})[0] != 0)
+    check('UniSense can not give itself the permission', mine('manage', {'on': True})[0] != 0 and mine('pair', {'manage': True})[0] != 0)
+    key = decode(d['code'])['k']
+    check('allowed later, without a new code', local('manage', {'on': True}) == {'ok': True, 'manage': True} and sign_in(key) is not None)
+    check('the open session has to sign in again', mine('status')[1].get('error') == 'not-paired')
+    sid = sign_in(key)
+    check('then it may', mine('status')[1]['manage'] is True and mine('wifi')[0] == 0 and local('info')['manage'] is True)
+    old = sid
+    local('manage', {'on': False})
+    res = {m: mine(m, a) for m, a in MANAGE}
+    check('stopped: at once, also for a session that is still open', all(c != 0 or (x or {}).get('error') == 'not-allowed' for c, x in res.values()), res)
+    # the right taken away by hand, in the file: rpcd still lets an open session through, only the helper's own check stops it
+    local('manage', {'on': True})
+    sid = sign_in(key)
+    sh('uci', 'del_list', 'rpcd.unisense.read=unisense-ap-manage')
+    sh('uci', 'commit', 'rpcd')
+    res = {m: mine(m, a) for m, a in MANAGE}
+    check('also when it was taken away in the file', all(c == 0 and (x or {}).get('error') == 'not-allowed' for c, x in res.values()) and mine('status')[1].get('manage') is False, res)
+    d = local('pair', {'manage': True})
+    sid = sign_in(decode(d['code'])['k'])
+    check('a code with the permission', d['manage'] is True and mine('status')[1]['manage'] is True, d)
+    check('the session from before stays out', all(c != 0 or (x or {}).get('error') == 'not-allowed' for c, x in (rpc(old, 'unisense.ap', m, a) for m, a in MANAGE)))
+    refused = [('uci', 'get', {'config': 'wireless'}), ('file', 'read', {'path': '/etc/config/wireless'}), ('file', 'exec', {'command': '/bin/ls'}), ('system', 'reboot', {}),
+               ('hostapd.phy0-ap0', 'del_client', {'addr': 'aa:bb:cc:00:00:01'}), ('unisense.ap', 'pair', {}), ('unisense.ap', 'manage', {'on': True}), ('unisense.ap', 'unpair', {})]
+    ok = [m for o, m, a in refused if rpc(sid, o, m, a)[0] == 0]
+    check('managing is these calls and nothing else', not ok, ok)
+
+    # ---- reading
+    w = mine('wifi')[1]
+    r = {x['id']: x for x in w['radios']}
+    n = {x['id']: x for x in w['nets']}
+    anon = [i for i in n if i.startswith('cfg')][0]
+    check('radios as they are set', r['radio0'] == {'id': 'radio0', 'band': '2.4', 'channel': '6', 'width': 'HE20', 'power': None, 'country': 'AU', 'on': True} and
+          r['radio1']['power'] == 20 and r['radio2']['on'] is False and r['radio2']['band'] == '6', r)
+    check('networks, also one without a name of its own', n['default_radio0']['security'] == 'mixed' and n[anon]['security'] == 'wpa2' and n[anon]['radio'] == 'radio1' and
+          n['default_radio2']['ssid'] == 'Café 6E <b>' and n['default_radio0']['lan'] == 'lan' and n['default_radio0']['has_key'] is True, n)
+    check('one with RADIUS is not simple; a client link is only counted', n['office']['simple'] is False and n['office']['security'] == 'other' and 'uplink' not in n and w['others'] == 1, n)
+    check('the networks to put it on, never wan', w['lans'] == ['lan', 'guest'], w['lans'])
+    check('WPA3 is there', w['features'] == {'sae': True, 'owe': True} and w['pending'] is None and w['undone'] is None, w)
+    check('no password in the settings', PSK not in json.dumps(w))
+    check('one password, when asked for it', mine('wifi_key', {'id': 'default_radio0'})[1].get('key') == PSK)
+    check('not for RADIUS, a client link or something else', [mine('wifi_key', {'id': i})[1].get('error') for i in ('office', 'uplink', 'radio0', '', '../x')] == ['special'] + ['gone'] * 4)
+
+    # ---- changes that are refused: nothing is written, nothing reloads
+    forget()
+    before, rev = conf(), w['rev']
+    net = {'op': 'net', 'id': 'default_radio0'}
+    add = {'op': 'add', 'radio': 'radio0', 'ssid': 'New', 'security': 'wpa2', 'key': 'long enough', 'lan': 'lan'}
+    for name, ops, err in (
+            ('no operations', [], 'bad'), ('not a list', 'x', None), ('an unknown one', [{'op': 'format'}], 'bad'), ('a name of 33 bytes', [dict(net, ssid='ü' * 17)], 'ssid'),
+            ('a name with a line break', [dict(net, ssid="x'\n\toption key 'y")], 'ssid'), ('an empty name', [dict(net, ssid='')], 'ssid'),
+            ('a short password', [dict(net, key='1234567')], 'key'), ('a password with a line break', [dict(net, key='12345678\n9')], 'key'),
+            ('a password hostapd would refuse', [dict(net, key='passwörter')], 'key'), ('an unknown security', [dict(net, security='wep')], 'security'),
+            ('a new network without a password', [{k: v for k, v in add.items() if k != 'key'}], 'key'), ('without a network to be on', [{k: v for k, v in add.items() if k != 'lan'}], 'bad'),
+            ('one on wan', [dict(add, lan='wan')], 'lan'), ('on a radio that is not there', [dict(add, radio='radio9')], 'gone'),
+            ('WPA2 on 6 GHz', [dict(add, radio='radio2')], '6ghz'), ('the password of a RADIUS network', [{'op': 'net', 'id': 'office', 'key': '12345678'}], 'special'),
+            ('a client link', [{'op': 'net', 'id': 'uplink', 'on': False}], 'gone'), ('deleting a radio', [{'op': 'del', 'id': 'radio0'}], 'gone'),
+            ('deleting the uplink', [{'op': 'del', 'id': 'uplink'}], 'gone'), ('a channel in words', [{'op': 'radio', 'id': 'radio0', 'channel': '6; reboot'}], 'channel'),
+            ('a made-up width', [{'op': 'radio', 'id': 'radio0', 'width': 'HT20\n'}], 'width'), ('too much power', [{'op': 'radio', 'id': 'radio0', 'power': 99}], 'power'),
+            ('a country in small letters', [{'op': 'radio', 'id': 'radio0', 'country': 'au'}], 'country'), ('on: "yes"', [dict(net, on='yes')], 'bad'),
+            ('a good one before a bad one', [dict(net, ssid='Good'), dict(net, key='x')], 'key')):
+        d = change(ops, rev) or {}
+        check('refused: ' + name, (d.get('error') == err if err else not d.get('ok')) and conf() == before, d)
+    check('refused: from settings that changed meanwhile', change([dict(net, ssid='Old')], '0' * 16).get('error') == 'changed' and conf() == before)
+    time.sleep(1.3)
+    check('and nothing was reloaded', calls() == [] and not os.path.exists('/tmp/unisense-undo/undone'), calls())
+
+    # ---- a change that is kept
+    odd = "Mo's $(reboot) `x` \"é\""
+    t = time.time()
+    d = change([dict(net, ssid=odd, key="it's $HOME ;&| \"8\"", hidden=True), {'op': 'radio', 'id': 'radio1', 'channel': 149, 'power': 'auto'}])
+    check('a change is taken and answered before the Wi-Fi restarts (%.1f s)' % (time.time() - t), d.get('ok') is True and len(d['token']) == 16 and calls() == [], d)
+    token = d['token']
+    check('until it is confirmed: how long is left, and no second change', 80 <= mine('wifi')[1]['pending']['left'] <= 90 and change([dict(net, ssid='B')]).get('error') == 'busy' and
+          mine('reboot')[1].get('error') == 'busy')
+    check('it reloads once', wait(lambda: calls() == ['wifi reload']) and not time.sleep(0.5) and calls() == ['wifi reload'], calls())
+    n = {x['id']: x for x in mine('wifi')[1]['nets']}
+    check('odd characters arrive as they are', n['default_radio0']['ssid'] == odd and n['default_radio0']['hidden'] is True and
+          mine('wifi_key', {'id': 'default_radio0'})[1]['key'] == "it's $HOME ;&| \"8\"", n['default_radio0'])
+    st = {x['dev']: x for x in mine('status')[1]['radios']}
+    check('hostapd has them', st['phy0-ap0']['ssid'] == odd and st['phy1-ap0']['channel'] == 149, st)
+    c = conf()
+    check('what was not asked for is untouched', "ieee80211r '1'" in c and "'psk2+ccmp'" in c and "auth_secret '%s'" % PSK in c and "cell_density '0'" in c and
+          "encryption 'sae-mixed'" in c and 'txpower' not in c, c)
+    check('the copy from before is for root only', [oct(os.stat('/tmp/unisense-undo/' + f).st_mode & 0o777) for f in sorted(os.listdir('/tmp/unisense-undo')) if f != 'until'] == ['0o600'] and
+          oct(os.stat('/tmp/unisense-undo').st_mode & 0o777) == '0o700')
+    check('as long as asked for, within limits', d['undo'] == 90)
+    check('a wrong token keeps nothing', mine('wifi_keep', {'token': 'f' * 16})[1].get('error') == 'undone' and mine('wifi_keep', {'token': '../../x'})[1].get('error') == 'bad')
+    check('kept', mine('wifi_keep', {'token': token})[1].get('ok') is True and mine('wifi')[1]['pending'] is None and [f for f in os.listdir('/tmp/unisense-undo') if f.startswith('wireless')] == [])
+    aged(token, 90)
+    time.sleep(1.5)
+    check('after that the timer changes nothing', conf() == c and calls() == ['wifi reload'], calls())
+
+    # ---- a change that nobody confirms
+    good = conf()
+    for name, meanwhile in (('nobody says so', lambda: None),
+                            ('rpcd is restarted meanwhile', lambda: (sh('/bin/kill', '-HUP', open(T + '/rpcd.pid').read()), wait(lambda: 'unisense.ap' in sh('ubus', 'list').stdout))),
+                            ('it is disconnected here meanwhile', lambda: (local('unpair'), shutil.rmtree('/tmp/unisense', ignore_errors=True)))):
+        forget()
+        d = change([{'op': 'radio', 'id': 'radio0', 'channel': 11}, dict(net, ssid='Broken')])
+        up = wait(lambda: calls() == ['wifi reload'])
+        changed = "ssid 'Broken'" in conf()
+        meanwhile()
+        aged(d['token'], 90)
+        back = wait(lambda: calls().count('wifi reload') == 2)
+        check('undone by itself when ' + name, d.get('ok') and up and changed and back and conf() == good and oct(os.stat(T + '/config/wireless').st_mode & 0o777) == '0o600', (d, calls()))
+        if name.startswith('nobody'):
+            w = mine('wifi')[1]
+            check('and it says so afterwards', w['undone'] == d['token'] and w['pending'] is None and mine('wifi_keep', {'token': d['token']})[1].get('error') == 'undone', w)
+        if name.startswith('rpcd'):
+            sid = sign_in(decode(local('pair', {'manage': True})['code'])['k'])
+    sid = sign_in(decode(local('pair', {'manage': True})['code'])['k'])
+    d = mine('wifi_set', {'rev': mine('wifi')[1]['rev'], 'ops': [dict(net, ssid='Undo me')], 'secs': 10 ** 9})[1]
+    check('a radar channel gets longer, but never more than 15 minutes', d['undo'] == 900 and 890 <= mine('wifi')[1]['pending']['left'] <= 900 and
+          subprocess.run(['pgrep', '-f', '^sleep 900$'], capture_output=True).returncode == 0, d)
+    mine('wifi_undo', {'token': d['token']})
+    wait(lambda: mine('wifi')[1]['undone'] == d['token'])
+    time.sleep(1.5)
+    forget()
+    d = change([dict(net, ssid='Undo me')])
+    wait(lambda: calls() == ['wifi reload'])
+    check('undone on request, at once', mine('wifi_undo', {'token': d['token']})[1].get('ok') and wait(lambda: calls().count('wifi reload') == 2) and conf() == good, calls())
+
+    # ---- adding, switching, deleting
+    forget()
+    d = change([dict(add, ssid='Guests', isolate=True, lan='guest', security='wpa3'), dict(add, radio='radio2', ssid='Fast', security='wpa3')])
+    check('two new networks', d.get('ok') is True and wait(lambda: calls()) and mine('wifi_keep', {'token': d['token']})[1].get('ok'), d)
+    w = mine('wifi')[1]
+    n = {x['ssid']: x for x in w['nets']}
+    check('as asked, and the radio that was off is on', n['Guests']['isolate'] is True and n['Guests']['lan'] == 'guest' and n['Guests']['security'] == 'wpa3' and
+          n['Guests']['id'] == 'unisense1' and n['Fast']['id'] == 'unisense2' and {x['id']: x['on'] for x in w['radios']}['radio2'] is True, w)
+    d = change([{'op': 'net', 'id': 'unisense1', 'security': 'open'}])
+    check('open: the password goes with it', d.get('ok') and mine('wifi_key', {'id': 'unisense1'})[1] == {'v': 1, 'key': ''} and mine('wifi_keep', {'token': d['token']})[1].get('ok'), d)
+    check('back to WPA2 needs one', change([{'op': 'net', 'id': 'unisense1', 'security': 'wpa2'}]).get('error') == 'key')
+    d = change([{'op': 'del', 'id': 'unisense1'}, {'op': 'del', 'id': 'unisense2'}, {'op': 'net', 'id': 'default_radio0', 'on': False}])
+    check('deleted, and one switched off', mine('wifi_keep', {'token': d['token']})[1].get('ok') and {x['id']: x['on'] for x in mine('wifi')[1]['nets']}['default_radio0'] is False and
+          'unisense1' not in conf(), d)
+    many = [dict(add, ssid='N%d' % i) for i in range(8)]
+    d = change(many)
+    check('at most eight networks on a radio', d.get('error') == 'full' and d.get('at') == 7 and 'N1' not in conf(), d)
+    d = change(many[:7])
+    check('eight are fine', d.get('ok') is True and mine('wifi_undo', {'token': d['token']})[1].get('ok') and wait(lambda: 'N1' not in conf()), d)
+    wait(lambda: mine('wifi')[1]['undone'] == d['token'])
+
+    # ---- devices
+    time.sleep(1.5)                                      # the last reloads are due a second after their answers
+    STATE['bss']['phy0-ap0']['clients'] = {'aa:bb:cc:00:00:01': sta(-61, 1000, 2000), 'aa:bb:cc:00:00:09': sta(-61, 1, 2)}
+    STATE['bss']['phy1-ap0']['clients'] = {'AA:BB:CC:00:00:03': sta(-48, 5, 7)}
+    write_state()
+    wait(lambda: all('hostapd.phy%d-ap0' % i in sh('ubus', 'list').stdout for i in range(3)))
+    time.sleep(0.3)
+    forget()
+    on = lambda: sorted(x[0][-2:] for x in mine('status')[1]['stations'])
+    check('(three devices are connected)', on() == ['01', '03', '09'], on())
+    d = mine('block', {'macs': BAD + ['02:AA:00:00:00:01'], 'secs': 300})[1]
+    check('"everyone", groups, nonsense and this router itself are never blocked', d.get('ok') and d['blocked'] == 0 and calls() == [] and on() == ['01', '03', '09'], (d, calls()))
+    check('nor disconnected', all((mine('kick', {'mac': m})[1] or {}).get('ok') is not True for m in BAD) and calls() == [], calls())
+    d = mine('block', {'macs': ['AA-BB-CC-00-00-01', 'aa:bb:cc:00:00:03'], 'secs': 300})[1]
+    check('blocked: off the Wi-Fi, on all networks', d['ok'] and d['blocked'] == 2 and d['on'] == 3 and on() == ['09'] and
+          'del_client phy2-ap0 aa:bb:cc:00:00:03 ban=300000 reason=5' in calls(), (d, calls()))
+    bans = lambda n: sorted(local('list_bans', obj='hostapd.' + n)['clients'])
+    check('and hostapd keeps them off', bans('phy0-ap0') == bans('phy2-ap0') == ['aa:bb:cc:00:00:01', 'aa:bb:cc:00:00:03'])
+    sh('ubus', 'call', 'hostapd.phy0-ap0', 'del_client', '{"addr":"aa:bb:cc:00:00:77","reason":1,"deauth":true,"ban_time":600000}')      # usteer, or someone else
+    forget()
+    mine('block', {'macs': ['aa:bb:cc:00:00:01'], 'secs': 10 ** 7})
+    check('allowed again: only what was blocked here', bans('phy0-ap0') == ['aa:bb:cc:00:00:01', 'aa:bb:cc:00:00:77'], bans('phy0-ap0'))
+    check('never longer than hostapd can count', any('01 ban=1800000 ' in x for x in calls()), calls())
+    sh('/bin/kill', '-HUP', open(T + '/rpcd.pid').read())
+    wait(lambda: 'unisense.ap' in sh('ubus', 'list').stdout)
+    time.sleep(0.5)
+    sid = sign_in(decode(local('pair', {'manage': True})['code'])['k'])
+    mine('block', {'macs': [], 'secs': 300})
+    check('also after rpcd was restarted', bans('phy0-ap0') == ['aa:bb:cc:00:00:77'] and bans('phy1-ap0') == [], bans('phy0-ap0'))
+    forget()
+    mine('block', {'macs': [], 'secs': 300})
+    check('nothing blocked: nothing is sent', calls() == [], calls())
+    check('disconnected once, free to come back', mine('kick', {'mac': 'aa:bb:cc:00:00:09'})[1].get('ok') and calls() == ['del_client phy0-ap0 aa:bb:cc:00:00:09 ban=- reason=5'], calls())
+    check('one that is not here', mine('kick', {'mac': 'aa:bb:cc:00:00:09'})[1].get('error') == 'gone')
+    forget()
+    check('restart, after the answer', mine('reboot')[1].get('ok') and calls() == [] and wait(lambda: calls() == ['reboot']), calls())
+    check('iwinfo answers', len(rpc(sid, 'iwinfo', 'freqlist', {'device': 'radio0'})[1]['results']) == 13)
+
+    # ---- what is plugged in behind it: a real bridge with real ports
+    check('no way to tell the uplink: nothing is said', mine('status')[1]['wired'] is None)
+    for c in ('link add lan1 type veth peer name far1', 'link add lan2 type veth peer name far2', 'link set lan1 master br-lan', 'link set lan2 master br-lan',
+              'link set lan1 up', 'link set lan2 up', 'link set far1 up', 'link set far2 up', 'neigh replace 192.168.1.1 lladdr 02:0f:0f:00:00:01 dev br-lan'):
+        subprocess.check_call(['ip', *c.split()])
+    for m, port in (('02:0f:0f:00:00:01', 'lan1'), ('02:0f:0f:00:00:02', 'lan1'), ('02:0f:0f:00:00:0a', 'lan2'), ('02:0f:0f:00:00:0b', 'lan2')):
+        subprocess.check_call(['bridge', 'fdb', 'replace', m, 'dev', port, 'master', 'dynamic'])
+    w = mine('status')[1]['wired']
+    check('wired: what is on the other ports, not the way to the firewall', sorted(map(tuple, w or [])) == [('02:0f:0f:00:00:0a', 'lan2'), ('02:0f:0f:00:00:0b', 'lan2')], w)
+    for x in ('lan1', 'lan2'):
+        subprocess.check_call(['ip', 'link', 'del', x])
+
+    # ---- without HTTPS
+    sh('uci', 'delete', 'uhttpd.main.listen_https')
+    sh('uci', 'commit', 'uhttpd')
+    local('manage', {'on': False})
+    check('no HTTPS, no managing', local('manage', {'on': True}).get('error') == 'no-tls' and local('pair', {'manage': True}).get('error') == 'no-tls' and local('info')['manage'] is False)
+    sh('uci', 'add_list', 'uhttpd.main.listen_https=0.0.0.0:%d' % HTTPS)
+    sh('uci', 'commit', 'uhttpd')
+    local('unpair')
+    check('disconnected: not allowed to manage either', local('manage', {'on': True}).get('error') == 'not-paired')
+    asked = [x for x in REPLIES if PSK in x]
+    check('a password was only ever in the answer to "wifi_key"', len(asked) == 1, asked)
+    with open(T + '/config/wireless', 'w') as f:
+        f.write(WIRELESS)
+    STATE['bss'].update(START)
+    write_state()
+    REPLIES.clear()
+
+
 def with_unisense(src):
     """UniSense's side for real: its config.xml, its client, the code exactly as the router shows it"""
     tool = os.path.join(src, 'misc/theme-unisense/src/opnsense/scripts/unisense/accesspoints.py')
@@ -244,6 +595,112 @@ def with_unisense(src):
     shutil.rmtree(d)
 
 
+def managed_by_unisense(src):
+    """UniSense changes this router's Wi-Fi: its page's job, its history, its blocks"""
+    lib = os.path.join(src, 'misc/theme-unisense/src/opnsense/scripts/unisense')
+    if not os.path.exists(lib + '/wifi.py'):
+        print('  (this UniSense can not manage access points yet)')
+        return
+    uid, d = '11111111-2222-3333-4444-555555555555', T + '/fw2'
+    os.makedirs(d)
+    env = dict(os.environ, UNISENSE_AP_DIR=d + '/ap', UNISENSE_CONFIG_XML=d + '/config.xml', UNISENSE_DB=d, UNISENSE_PROFILES_DIR=d + '/profiles', UNISENSE_PROFILES_STATE=d + '/profiles/state.json',
+               UNISENSE_DNSMASQ_LEASES=d + '/leases', PYTHONDONTWRITEBYTECODE='1')
+    with open(T + '/config/wireless', 'w') as f:
+        f.write(WIRELESS)
+    sh(T + '/wifi', 'reload')
+    c = decode(local('pair', {'manage': True})['code'])
+
+    def settings(profiles='', aps=''):
+        with open(d + '/config.xml', 'w') as f:
+            f.write('<opnsense><OPNsense><unisense><accesspoints>%s<aps><ap uuid="%s"><name>AP</name><url>%s</url><secret>%s</secret><fingerprint>%s</fingerprint></ap></aps>'
+                    '</accesspoints><profiles>%s</profiles></unisense></OPNsense></opnsense>' % (aps, uid, c['u'], c['k'], c['f'], profiles))
+
+    def ask(tool, *args):
+        r = subprocess.run([sys.executable, lib + '/' + tool, *args], env=env, capture_output=True, text=True, timeout=120)
+        SAID.append(r.stderr)
+        return json.loads(r.stdout) if r.stdout.strip() else {'nothing': r.stderr[-800:]}
+
+    def page(ops, secs=60):
+        f = '/tmp/unisense-wifi-Ab12Cd'
+        with open(os.open(f, os.O_WRONLY | os.O_CREAT, 0o600), 'w') as x:
+            json.dump({'aps': {uid: {'rev': ask('wifi.py', 'get')['aps'][uid]['rev'], 'ops': ops}}}, x)
+        a = ask('wifi.py', 'apply', f)
+        assert not os.path.exists(f)
+        if a.get('ok') is not True:
+            return a
+        t = time.time()
+        while time.time() - t < secs + 40:
+            j = ask('wifi.py', 'check')['job']
+            if j['done']:
+                return dict(j['aps'][uid], took=round(time.time() - t))
+            args = subprocess.run(['ps', '-ww', '-eo', 'args'], capture_output=True, text=True).stdout
+            if NEW in args or PSK in args:
+                SEEN.append(args)
+            time.sleep(0.5)
+        return j
+    SAID, SEEN, NEW = [], [], 'brand new ' + os.urandom(6).hex()
+    settings()
+    g = ask('wifi.py', 'get')['aps'][uid]
+    rad = {x['id']: x for x in g.get('radios', [])}
+    check('UniSense: reads the settings and what the radios can do', g['ok'] and rad['radio1']['widths'] == {'20': 'HE20', '40': 'HE40', '80': 'HE80', '160': 'HE160'} and
+          {'n': 52, 'dfs': True} in rad['radio1']['channels'] and 144 not in [x['n'] for x in rad['radio1']['channels']] and rad['radio0']['powers'][-1] == 20 and len(g['nets']) == 4, g)
+    r = page([{'op': 'net', 'id': 'default_radio0', 'ssid': 'Home 2', 'key': NEW}, {'op': 'radio', 'id': 'radio0', 'channel': 11}])
+    check('UniSense: a change goes through and is kept (%s s)' % r.get('took'), r.get('state') == 'kept' and 'Home 2' in conf() and NEW in conf() and [f for f in os.listdir('/tmp/unisense-undo') if f.startswith('wireless')] == [], r)
+    before = conf()
+    STATE.update(json.load(open(T + '/state.json')), broken='149')
+    write_state()
+    r = page([{'op': 'radio', 'id': 'radio1', 'channel': 149}], 80)
+    check('UniSense: a radio that does not come up: undone, and it says which network (%s s)' % r.get('took'), r.get('state') == 'undone' and r.get('missing') == ['Home (5 GHz)'] and
+          wait(lambda: conf() == before), r)
+    wait(lambda: local('info') and 'phy1-ap0' in str(json.load(open(T + '/state.json'))['bss'].keys()))
+    STATE.update(json.load(open(T + '/state.json')), cac=12)
+    write_state()
+    r = page([{'op': 'radio', 'id': 'radio1', 'channel': 100}])
+    check('UniSense: a radar channel, where 5 GHz is silent at first: seen through and kept (%s s)' % r.get('took'), r.get('state') == 'kept' and r.get('took') >= 12, r)
+    r = page([{'op': 'net', 'id': 'default_radio0', 'key': 'short'}])
+    check('UniSense: refused by the router: the reason', r.get('state') == 'failed' and r.get('error') == 'key' and r.get('at') == 0, r)
+    k = ask('wifi.py', 'key', uid, 'default_radio0')
+    check('UniSense: the password, on request', k == {'ok': True, 'key': NEW}, k)
+    f = ask('wifi.py', 'scan', uid, 'radio0')
+    check('UniSense: neighbours and the quietest channels', f.get('found') == [{'ssid': 'Neighbour', 'channel': 6, 'signal': -60}] and [x[0] for x in f['advice']] == [1, 11, 6], f)
+
+    STATE.update(json.load(open(T + '/state.json')))
+    STATE.pop('broken')
+    STATE.pop('cac')
+    phy0 = [n for n, b in STATE['bss'].items() if b['status']['freq'] < 3000][0]
+    STATE['bss'][phy0]['clients'] = {'aa:bb:cc:00:00:01': sta(-61, 1, 2), 'aa:bb:cc:00:00:02': sta(-61, 1, 2)}
+    write_state()
+    time.sleep(0.5)
+    ask('accesspoints.py', 'tick')
+    hour = time.localtime()
+    now = hour.tm_hour * 60 + hour.tm_min
+    clock = lambda m: '%02d:%02d' % (m // 60 % 24, m % 60)
+    times = ''.join('<%s>%s</%s>' % (k, clock(now + d), k) for k, d in (('wd_from', -5), ('wd_to', 30), ('we_from', -5), ('we_to', 30)))
+    settings('<blocked>aa:bb:cc:00:00:01</blocked><profiles><profile uuid="22222222-2222-3333-4444-555555555555"><name>Kids</name><devices>aa:bb:cc:00:00:02</devices><bedtime>1</bedtime>%s'
+             '<wifi_off>1</wifi_off></profile></profiles>' % times)
+    here = lambda: sorted(m[-2:] for m, w in ask('accesspoints.py', 'test', uid)['wifi'].items() if w['now'])
+    ask('accesspoints.py', 'tick')
+    check('UniSense: bedtime takes a profile off the Wi-Fi; a block only when that is switched on', here() == ['01'], here())
+    settings('<blocked>aa:bb:cc:00:00:01</blocked>', '<wifi_block>1</wifi_block>')
+    ask('accesspoints.py', 'tick')
+    bans = [m for m in local('list_bans', obj='hostapd.' + phy0)['clients'] if m[-2:] != '77']      # (that one is from "someone else", above)
+    check('UniSense: blocked now, and the bedtime is over', bans == ['aa:bb:cc:00:00:01'] and here() == [], bans)
+    settings()
+    ask('accesspoints.py', 'tick')
+    check('UniSense: allowed again', [m for m in local('list_bans', obj='hostapd.' + phy0)['clients'] if m[-2:] != '77'] == [])
+    ev = [e[1] for e in ask('wifilog.py', 'log')['events']]
+    check('UniSense: the history has it', ev.count('changed') == 2 and ev.count('undone') == 2, ev)
+    check('UniSense: no password in a process list, in what it says or in what it keeps', not SEEN and not any(NEW in x or PSK in x for x in SAID) and
+          not any(NEW.encode() in open(os.path.join(p, f), 'rb').read() for p, _, fs in os.walk(d) for f in fs), (len(SEEN), SAID[-3:]))
+    check('UniSense: nothing went wrong on the way', not [x for x in SAID if 'Traceback' in x or 'Error' in x], [x for x in SAID if x][:3])
+    local('unpair')
+    shutil.rmtree(d)
+    with open(T + '/config/wireless', 'w') as f:
+        f.write(WIRELESS)
+    STATE['bss'] = {k: json.loads(json.dumps(v)) for k, v in START.items()}
+    write_state()
+
+
 def main():
     print('OpenWrt %s' % open(PREFIX + '/release').read().strip() if os.path.exists(PREFIX + '/release') else PREFIX)
     setup()
@@ -263,7 +720,7 @@ def main():
     conf = open(T + '/config/rpcd').read()
     check('only a hash of the key is saved', code['k'] not in conf and "$1$" in conf, conf)
     check('the administrator\'s own sign-in is untouched', "option password '$p$root'" in conf and conf.count("config login") == 2, conf)
-    check('nothing else was changed', sorted(os.listdir(T + '/config')) == ['rpcd', 'uhttpd', 'wireless'])
+    check('nothing else was changed', sorted(os.listdir(T + '/config')) == ['network', 'rpcd', 'uhttpd', 'wireless'])
 
     # ---- the account
     check('a wrong key is refused', sign_in('0' * 48) is None and sign_in('') is None)
@@ -294,7 +751,7 @@ def main():
           'aa:bb:cc:00:00:03': ['Laptop', ''], 'aa:bb:cc:00:00:07': ['', 'fe80::1']}, k)
     check('status tells which names it has', rpc(sid, 'unisense.ap', 'status')[1]['names_sig'] == 'ab12')
     check('names are in memory only, readable by root only', oct(os.stat('/tmp/unisense/names.json').st_mode & 0o777) == '0o600' and
-          sorted(os.listdir(T + '/config')) == ['rpcd', 'uhttpd', 'wireless'])
+          sorted(os.listdir(T + '/config')) == ['network', 'rpcd', 'uhttpd', 'wireless'])
     many = {'aa:bb:%02x:%02x:00:01' % (i >> 8, i & 255): ['Device %d' % i, '192.168.1.1'] for i in range(700)}
     check('at most 500 names are kept', rpc(sid, 'unisense.ap', 'names', {'sig': 'cd', 'names': many})[1].get('kept') == 500)
 
@@ -325,8 +782,11 @@ def main():
     check('its open session gets nothing', rpc(sid2, 'unisense.ap', 'status')[1].get('error') == 'not-paired')
     check('the names are gone', local('known')['names'] == {} and not os.path.exists('/tmp/unisense/names.json'))
 
+    managing()
+
     # ---- UniSense's own client, first without and then with UniWRT on the router
     if len(sys.argv) > 2:
+        managed_by_unisense(sys.argv[2])
         with_unisense(sys.argv[2])
         ver = '/usr/share/ucode/luci/template/themes/uniwrt'
         os.makedirs('/usr/share/ucode', exist_ok=True)
@@ -402,7 +862,16 @@ def main():
     sh('uci', 'commit', 'uhttpd')
     r = sh('sh', script)
     line = [x for x in r.stdout.splitlines() if x.startswith('USAP1.')]
-    check('the script connects a plain OpenWrt router', r.returncode == 0 and len(line) == 1 and 'no HTTPS' in r.stdout, r)
+    check('the script connects a plain OpenWrt router, to look only while it has no HTTPS', r.returncode == 0 and len(line) == 1 and 'only look, not manage' in r.stdout and 'luci-ssl' in r.stdout and
+          local('info')['manage'] is False, r)
+    sh('uci', 'add_list', 'uhttpd.main.listen_https=0.0.0.0:%d' % HTTPS)
+    sh('uci', 'commit', 'uhttpd')
+    r = sh('sh', script)
+    check('with HTTPS UniSense may manage it', r.returncode == 0 and local('info')['manage'] is True and 'may manage' in r.stdout, r)
+    r = sh('sh', script, '--look')
+    line = [x for x in r.stdout.splitlines() if x.startswith('USAP1.')]
+    check('--look: it may not', r.returncode == 0 and len(line) == 1 and local('info')['manage'] is False and 'only look' in r.stdout, r)
+    check('an unknown option changes nothing', sh('sh', script, '--manage').returncode == 1 and bool(sign_in(decode(line[0])['k'])))
     sid = sign_in(decode(line[0])['k'])
     d = rpc(sid, 'unisense.ap', 'status')[1]
     check('its code works, and says there is no UniWRT', d.get('host') == 'Upstairs AP' and d.get('uniwrt') is None, d)

@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.2.0 — run this access point from OPNsense.** With [UniSense](https://github.com/ox1d3x3/unisense) 1.46 you can change its Wi-Fi networks, passwords and channels, block devices and restart it from the firewall, once you allow that here. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.1.1 — Package installs keep their settings.** Updating UniWRT as a package on OpenWrt 23.05 and 24.10 no longer resets it, and removing the package cleans up after itself.
 - **v2.1.0 — works with UniSense.** For access points behind an OPNsense firewall with [UniSense](https://github.com/ox1d3x3/unisense): connect with one button, and every Wi-Fi device appears under its access point on the firewall's map, while this router's own map shows the names and addresses OPNsense knows. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.0.68 — Fixes from the first Dev Logs reports.** Renamed devices stay out of the report, *Update OpenWrt* selects the new version, and new pages appear in the menu right after an update.
@@ -300,23 +301,38 @@ UniWRT never flashes firmware itself. For an OpenWrt update it checks that a fir
 
 ### With an OPNsense firewall (UniSense)
 
-[UniSense](https://github.com/ox1d3x3/unisense) is an OPNsense theme by the same author, with a Network Map of its own. A firewall cannot see Wi-Fi, and an access point does not know device names. Connected, each tells the other what it is missing.
+[UniSense](https://github.com/ox1d3x3/unisense) is an OPNsense theme by the same author, with a Network Map of its own. A firewall cannot see Wi-Fi, and an access point does not know device names. Connected, each tells the other what it is missing, and if you allow it, you run the access point's Wi-Fi from the firewall.
 
-1. On the access point: *System → UniWRT Theme → UniSense firewall → Connect to UniSense*. Copy the code.
-2. In OPNsense (UniSense 1.45 or newer): *Lobby → Network Map → Access points*. Paste it and press **Connect**.
+1. On the access point: *System → UniWRT Theme → UniSense firewall*. Choose **Connect and manage from UniSense** or **Connect, look only**, and copy the code.
+2. In OPNsense: *Lobby → Wi-Fi → Access points* (UniSense 1.46 or newer; in 1.45 *Lobby → Network Map → Access points*). Paste it and press **Connect**.
 
-Repeat for every access point. It works for any number up to 16, on OpenWrt 23.05, 24.10 and 25.12.
+Connected before UniWRT 2.2? Press **Allow managing** there; the code stays the same. Repeat for every access point. It works for any number up to 16, on OpenWrt 23.05, 24.10 and 25.12.
 
-**What UniSense may do.** The button makes a separate account called `unisense` with a random key, of which only a hash is stored. It may make two calls and is refused everything else:
+**What UniSense may do.** The button makes a separate account called `unisense` with a random key, of which only a hash is stored. Until you allow managing, it may make two calls and is refused everything else:
 
 | Call | |
 |---|---|
-| `unisense.ap status` | Read: this router's model, versions, uptime, load and memory, its Wi-Fi network names and channels, and the MAC address, signal, link speed and byte count of each connected device |
+| `unisense.ap status` | Read: this router's model, versions, uptime, load and memory, its Wi-Fi network names and channels, the MAC address, signal, link speed and byte count of each connected device, and the MAC addresses plugged in behind it |
 | `unisense.ap names` | Write: the names and addresses of your devices, kept in memory for this router's own map |
 
-Wi-Fi passwords are never read by it. The router asks nothing by itself and sends nothing to the internet; UniSense asks once every 30 seconds while its map is open. *Disconnect* on the same page ends the access at once.
+With managing allowed, also these:
 
-**Without UniWRT.** Any OpenWrt access point with LuCI can connect too. Run this on it over SSH and paste the code it prints:
+| Call | |
+|---|---|
+| `unisense.ap wifi`, `iwinfo` | Read: the Wi-Fi settings (without passwords), the channels and power the radios can do, other networks nearby |
+| `unisense.ap wifi_set`, `wifi_keep`, `wifi_undo` | Change Wi-Fi networks and radios |
+| `unisense.ap wifi_key` | Read the password of one network, when you press *Show* or *Share* in UniSense |
+| `unisense.ap block`, `kick` | Keep devices off the Wi-Fi, or make one connect again |
+| `unisense.ap reboot` | Restart the router |
+
+- **A change that goes wrong is undone by the router itself.** It keeps a copy of the settings and puts it back after 90 seconds (longer on radar channels), unless UniSense has seen every network come back up.
+- **A block ends by itself** within minutes when the firewall is gone, so nobody is locked out by a firewall that is off.
+- **Managing needs HTTPS** and the certificate from the code; without it the router refuses.
+- **Look only** and **Disconnect** on the same page end the access at once, also for a session that is still open.
+
+The router asks nothing by itself and sends nothing to the internet; UniSense asks it (1.45: every 30 seconds while its map is open; 1.46: also once a minute for the Wi-Fi history).
+
+**Without UniWRT.** Any OpenWrt access point with LuCI can connect too. Run this on it over SSH and paste the code it prints (add `--look` at the end if UniSense should not manage it):
 
 ```sh
 wget -T 20 -O /tmp/unisense-connect.sh https://github.com/ox1d3x3/uniwrt-luci/releases/latest/download/unisense-connect.sh && sh /tmp/unisense-connect.sh
