@@ -99,7 +99,7 @@ def sta(signal, rx, tx, **kw):
     flags.update(auth=True, assoc=True, authorized=True, wmm=True)
     flags.update(kw)
     return dict(flags, mbo=False, rrm=[0, 0, 0, 0, 0], extended_capabilities=[0, 0, 0, 0, 0, 0, 0, 64], aid=1, signature='',
-                bytes={'rx': rx, 'tx': tx}, airtime={'rx': 1, 'tx': 1}, packets={'rx': 1, 'tx': 1}, rate={'rx': 866700, 'tx': 1200900}, signal=signal)
+                bytes={'rx': rx, 'tx': tx}, airtime={'rx': 1, 'tx': 1}, packets={'rx': 1, 'tx': 1}, rate={'rx': 86670000, 'tx': 120090000}, signal=signal)      # 10 bit/s: hostapd's kbit/s, times 100 again in ubus.c
 
 
 def bss(ssid, freq, ch, clients, status='ENABLED'):
@@ -747,7 +747,7 @@ def main():
     check('a network name comes through as it is', r['phy2-ap0']['ssid'] == 'Café 6E <b>', r)
     st = {x[0]: x for x in s['stations']}
     check('connected devices only, in lower case', sorted(st) == ['aa:bb:cc:00:00:01', 'aa:bb:cc:00:00:03'], st)
-    check('signal, rates and 64-bit byte counts', st['aa:bb:cc:00:00:03'][1:] == ['phy1-ap0', -48, 866700, 1200900, 5000000000, 7000000000], st)
+    check('signal, rates and 64-bit byte counts', st['aa:bb:cc:00:00:03'][1:] == ['phy1-ap0', -48, 86670000, 120090000, 5000000000, 7000000000], st)
     check('its own addresses are listed', s['macs'] == ['02:aa:00:00:00:01'] and s['mac'] == '02:aa:00:00:00:01' and s['ap'] is True, s['macs'])
     check('UniSense was seen just now', 0 <= local('info')['seen'] <= 5)
 
