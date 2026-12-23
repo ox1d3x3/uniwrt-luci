@@ -24,9 +24,11 @@ build() { # repo, OpenWrt package dir, cmake options
 		git init -q "$n"
 		git -C "$n" fetch -q --depth 1 "https://github.com/$repo.git" "$rev"
 		git -C "$n" checkout -q FETCH_HEAD
+		# older sources give new warnings with a newer compiler: no reason to stop
+		find "$n" -name CMakeLists.txt -exec sed -i -E 's/-Werror(=[a-z-]+)?//g' {} +
 	fi
 	( cd "$n" && cmake -S . -B b -DCMAKE_INSTALL_PREFIX="$P" -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-		-DCMAKE_C_FLAGS="-Wno-error -I$P/include" -DCMAKE_EXE_LINKER_FLAGS="-L$P/lib" \
+		-DCMAKE_C_FLAGS="-I$P/include" -DCMAKE_EXE_LINKER_FLAGS="-L$P/lib" \
 		-DCMAKE_SHARED_LINKER_FLAGS="-L$P/lib" -DCMAKE_MODULE_LINKER_FLAGS="-L$P/lib" "$@" \
 		&& cmake --build b -j"$(nproc)" && cmake --install b ) > "$W/$n.log" 2>&1 \
 		|| { echo "building $n $rev failed" >&2; grep -iE 'error' "$W/$n.log" | head -5 >&2; tail -5 "$W/$n.log" >&2; exit 1; }
