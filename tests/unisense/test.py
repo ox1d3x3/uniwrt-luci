@@ -163,19 +163,23 @@ def setup():
         json.dump({'unauthenticated': {'description': '', 'read': {'ubus': {'session': ['access', 'login']}}}}, f)
     write_state()
     start('ubusd')
-    time.sleep(0.4)
+    for _ in range(100):                                 # a busy machine takes its time
+        if sh('ubus', 'list').returncode == 0:
+            break
+        time.sleep(0.1)
     global ROUTER
     ROUTER = start(PREFIX + '/bin/ucode', '-L', PREFIX + '/lib/ucode', HERE + '/router.uc')
     p = start('rpcd')
     with open(T + '/rpcd.pid', 'w') as f:
         f.write(str(p.pid))
     web(['-s', '0.0.0.0:%d' % HTTPS, '-C', T + '/crt', '-K', T + '/key'])
-    for _ in range(50):
+    for _ in range(200):
         up = sh('ubus', 'list').stdout
         if 'unisense.ap' in up and 'hostapd.phy2-ap0' in up:
             return
         time.sleep(0.1)
-    raise SystemExit('the plugin did not load:\n' + open(T + '/log').read())
+    print('FAIL  the plugin did not load. On the bus: %s\n%s' % (up.split(), open(T + '/log').read()))
+    raise SystemExit(1)
 
 
 def web(tls):
