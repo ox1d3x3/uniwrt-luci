@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.2.1 — Clearer Dev Logs reports.** Requests blocked by an antivirus or a lost connection no longer count as speed, and the report says how to get the missing part.
 - **v2.2.0 — run this access point from OPNsense.** With [UniSense](https://github.com/ox1d3x3/unisense) 1.46 you can change its Wi-Fi networks, passwords and channels, block devices and restart it from the firewall, once you allow that here. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.1.1 — Package installs keep their settings.** Updating UniWRT as a package on OpenWrt 23.05 and 24.10 no longer resets it, and removing the package cleans up after itself.
 - **v2.1.0 — works with UniSense.** For access points behind an OPNsense firewall with [UniSense](https://github.com/ox1d3x3/unisense): connect with one button, and every Wi-Fi device appears under its access point on the firewall's map, while this router's own map shows the names and addresses OPNsense knows. [How it works](#with-an-opnsense-firewall-unisense).
