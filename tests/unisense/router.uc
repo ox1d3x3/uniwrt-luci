@@ -6,7 +6,8 @@
 // The networks are those in the state file, which wifi.uc writes on "wifi reload".
 'use strict';
 import { connect } from 'ubus';
-import { readfile, writefile, open } from 'fs';
+import { cursor } from 'uci';
+import { readfile, writefile, open, popen, stat } from 'fs';
 import * as uloop from 'uloop';
 
 uloop.init();
@@ -21,7 +22,54 @@ u.publish('system', {
 	info: reply(() => ({ localtime: 1766000000, uptime: 93784, load: [ 13107, 6553, 3276 ],
 		memory: { total: 512000000, free: 200000000, shared: 1000, buffered: 1000, available: 300000000, cached: 1000 } }))
 });
-u.publish('network.interface', { dump: reply(() => ({ interface: W().interfaces })) });
+// netifd: the interfaces of the state file, and the guest network when its bridge is there
+u.publish('network.interface', { dump: reply(() => {
+	let list = W().interfaces, ip = cursor().get('network', 'usguest', 'ipaddr');
+	if (ip && stat('/sys/class/net/br-usguest')) push(list, { interface: 'usguest', up: true, l3_device: 'br-usguest', device: 'br-usguest', 'ipv4-address': [ { address: ip, mask: 24 } ], route: [] });
+	return { interface: list };
+}) });
+
+// procd: starts what a service script asks for, ends it, and runs "start" when an interface it waits for comes up
+let services = {};
+function halt(name) {
+	for (let pid in services[name]?.pids ?? []) system([ 'kill', pid ]);
+	if (services[name]) services[name].pids = [];
+}
+u.publish('service', {
+	set: { args: { name: '', script: '', instances: {}, triggers: [], data: {} }, call: (req) => {
+		let a = req.args, want = sprintf('%J', a.instances ?? {}), was = services[a.name];
+		// what already runs, and is asked for again just the same, keeps running
+		if (was?.want == want && length(was.pids) && stat('/proc/' + was.pids[0])) { req.reply({}); return; }
+		halt(a.name);
+		services[a.name] = { triggers: sprintf('%J', a.triggers ?? []), pids: [], want };
+		for (let k, i in a.instances ?? {}) {
+			let cmd = join(' ', map(i.command, (w) => "'" + w + "'")), p = popen('exec ' + cmd + ' </dev/null >/dev/null 2>&1 & echo $!', 'r');
+			push(services[a.name].pids, trim(p.read('all')));
+			p.close();
+			note('service ' + a.name + ' ' + join(' ', i.command));
+		}
+		req.reply({});
+	} },
+	delete: { args: { name: '' }, call: (req) => { halt(req.args.name); delete services[req.args.name]; req.reply({}); } },
+	list: { args: { name: '' }, call: (req) => req.reply({}) },
+	state: { args: { spawn: false, name: '' }, call: (req) => req.reply({}) },
+	event: { args: { type: '', data: {} }, call: (req) => req.reply({}) }
+});
+u.publish('network', { reload: reply(() => {
+	let c = cursor(), ip = c.get('network', 'usguest', 'ipaddr'), there = !!stat('/sys/class/net/br-usguest');
+	note('network reload');
+	if (ip && !there) {
+		system('ip link add br-usguest address 02:aa:00:00:00:77 type bridge && ip addr add ' + ip + '/24 dev br-usguest && ip link set br-usguest up');
+		for (let name, s in services) if (index(s.triggers, '"usguest"') >= 0)
+			system('(sleep 1; /etc/init.d/' + name + ' start) </dev/null >/dev/null 2>&1 &');
+	}
+	else if (!ip && there) system('ip link del br-usguest');
+	system('while ip rule del iif br-usguest 2>/dev/null; do :; done');
+	c.foreach('network', 'rule', (s) => {
+		if (s.in == 'usguest' && s.action == 'prohibit') system(`ip rule add iif br-usguest to ${s.dest} prohibit priority ${s.priority}`);
+	});
+	return {};
+}) });
 
 let dev = { device: '', ubus_rpc_session: '' };   // uhttpd adds the session
 u.publish('iwinfo', {

@@ -15,7 +15,7 @@ import zlib
 NEED = {
     'luci-theme-uniwrt': {
         'conffiles': ['/etc/config/uniwrt'],
-        'prerm': ['uniwrt-ota cron off', 'delete rpcd.unisense', 'PKG_UPGRADE'],
+        'prerm': ['uniwrt-ota cron off', 'delete rpcd.unisense', 'unisense-guest purge', 'PKG_UPGRADE'],
         'postrm': ['delete luci.themes.UniWRT', 'PKG_UPGRADE'],
         'postinst': ['luci-indexcache'],
     },

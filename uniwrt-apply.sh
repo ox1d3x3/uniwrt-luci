@@ -479,18 +479,27 @@ do_install() {
 }
 
 # unisense-connect.sh (the UniSense connection for OpenWrt without UniWRT) puts
-# the same two files in place: from now on they are UniWRT's.
+# the same files in place: from now on they are UniWRT's.
 adopt_unisense() {
 	k="$R/lib/upgrade/keep.d/unisense-ap"
 	[ -f "$k" ] || return 0
 	rm -f "$k"
-	[ "${1:-}" != package ] || rm -f "$R/usr/share/rpcd/ucode/unisense-ap" "$R/usr/share/rpcd/acl.d/unisense-ap.json"
+	[ "${1:-}" != package ] || rm -f "$R/usr/share/rpcd/ucode/unisense-ap" "$R/usr/share/rpcd/acl.d/unisense-ap.json" \
+		"$R/etc/init.d/unisense-guest" "$R/usr/share/nftables.d/chain-pre/input/unisense-guest.nft" "$R/usr/share/nftables.d/chain-pre/forward/unisense-guest.nft"
 }
 
 # ------------------------------------------------------------- uninstall ----
 
 # The account made for a UniSense firewall (System -> UniWRT Theme). Only a
 # real uninstall ends that connection, not a switch between the two installs.
+# a guest Wi-Fi that UniSense made must not stay without its rules
+drop_guests() {
+	g="$R/etc/init.d/unisense-guest"
+	[ -x "$g" ] && standalone_installed || return 0
+	"$g" purge >/dev/null 2>&1 || true
+	"$g" disable >/dev/null 2>&1 || true
+}
+
 forget_unisense() {
 	if uci -q delete rpcd.unisense; then uci -q commit rpcd; fi
 	rm -rf "$R/tmp/unisense"
@@ -877,7 +886,7 @@ fi
 
 case "$MODE" in
 	install)   do_install ;;
-	uninstall) do_uninstall; forget_unisense ;;
+	uninstall) drop_guests; do_uninstall; forget_unisense ;;
 	status)    do_status ;;
 	package)   do_package ;;
 esac

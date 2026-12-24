@@ -156,7 +156,7 @@ jobs:
       - name: Install build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake pkg-config libjson-c-dev libssl-dev zlib1g-dev libmd-dev iproute2
+          sudo apt-get install -y cmake pkg-config libjson-c-dev libssl-dev zlib1g-dev libmd-dev iproute2 busybox nftables dnsmasq-base curl
 
       - name: Build ubus, uci, ucode, rpcd and uhttpd as this release pins them
         run: bash tests/unisense/build-services.sh "v${{ matrix.release }}" "$RUNNER_TEMP/owrt"

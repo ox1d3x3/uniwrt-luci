@@ -14,7 +14,7 @@ export PKG_CONFIG_PATH="$P/lib/pkgconfig" CMAKE_PREFIX_PATH="$P" LD_LIBRARY_PATH
 
 if [ ! -d openwrt ]; then
 	git clone -q --depth 1 --branch "$T" --filter=blob:none --sparse https://github.com/openwrt/openwrt.git openwrt
-	git -C openwrt sparse-checkout set package/libs/libubox package/libs/ustream-ssl package/system package/utils/ucode package/network/services/uhttpd
+	git -C openwrt sparse-checkout set package/libs/libubox package/libs/ustream-ssl package/system package/utils/ucode package/network/services/uhttpd package/network/config/firewall4 package/base-files
 fi
 
 build() { # repo, OpenWrt package dir, cmake options
@@ -42,4 +42,22 @@ build jow-/ucode package/utils/ucode
 build openwrt/rpcd package/system/rpcd -DIWINFO_SUPPORT=OFF -DUCODE_SUPPORT=ON -DFILE_SUPPORT=ON -DRPCSYS_SUPPORT=OFF
 build openwrt/ustream-ssl package/libs/ustream-ssl
 build openwrt/uhttpd package/network/services/uhttpd -DTLS_SUPPORT=ON -DUBUS_SUPPORT=ON -DLUA_SUPPORT=OFF -DUCODE_SUPPORT=OFF
+
+# the parts of the root file system a service needs: rc.common, procd's shell side and the firewall
+rev="$(sed -n 's/^PKG_SOURCE_VERSION:=//p' openwrt/package/network/config/firewall4/Makefile)"
+if [ ! -d firewall4 ]; then
+	git init -q firewall4
+	git -C firewall4 fetch -q --depth 1 https://github.com/openwrt/firewall4.git "$rev"
+	git -C firewall4 checkout -q FETCH_HEAD
+fi
+R="$P/root"; mkdir -p "$R/etc/init.d" "$R/etc/config" "$R/sbin" "$R/usr/lib/functions" "$R/usr/share/libubox" "$R/usr/share/ucode"
+B=openwrt/package/base-files/files
+cp "$B/etc/rc.common" "$R/etc/"
+cp "$B/lib/functions.sh" "$R/usr/lib/"
+cp "$B"/lib/functions/*.sh openwrt/package/system/procd/files/procd.sh "$R/usr/lib/functions/"
+cp "$P/share/libubox/jshn.sh" "$R/usr/share/libubox/"
+cp -r firewall4/root/usr/share/. "$R/usr/share/"
+cp firewall4/root/sbin/fw4 "$R/sbin/"
+cp firewall4/root/etc/init.d/firewall "$R/etc/init.d/"
+cp firewall4/root/etc/config/firewall "$R/etc/config/"
 echo "$T" > "$P/release"

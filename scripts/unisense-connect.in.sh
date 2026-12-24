@@ -9,7 +9,7 @@
 #   sh unisense-connect.sh --look     the same, but UniSense can only look
 #   sh unisense-connect.sh --remove   end the connection and remove the helper
 #
-# It adds two small files and one account. With --look that account can only tell
+# It adds a few small files and one account. With --look that account can only tell
 # who is connected to the Wi-Fi. Without it, UniSense can also change the Wi-Fi
 # networks and radios, block devices and restart this router; that needs HTTPS
 # (the package luci-ssl). Run it again with or without --look to change this.
@@ -19,6 +19,8 @@ set -u
 R="${UNISENSE_ROOT:-}"
 PLUGIN="/usr/share/rpcd/ucode/unisense-ap"
 ACL="/usr/share/rpcd/acl.d/unisense-ap.json"
+GUEST="/etc/init.d/unisense-guest"
+CHAINS="/usr/share/nftables.d/chain-pre"
 KEEP="/lib/upgrade/keep.d/unisense-ap"
 UNIWRT="/usr/share/ucode/luci/template/themes/uniwrt/version"
 
@@ -41,7 +43,12 @@ if [ "${1:-}" = "--remove" ]; then
 	rm -rf "$R/tmp/unisense"
 	if [ -f "$R$KEEP" ]; then
 		rm -f "$R$KEEP"
-		if [ ! -f "$R$UNIWRT" ]; then rm -f "$R$PLUGIN" "$R$ACL"; reload "" || true; fi
+		if [ ! -f "$R$UNIWRT" ]; then
+			# a guest Wi-Fi made by UniSense goes too: without its rules it must not stay
+			if [ -x "$R$GUEST" ]; then "$R$GUEST" purge >/dev/null 2>&1; "$R$GUEST" disable >/dev/null 2>&1; fi
+			rm -f "$R$PLUGIN" "$R$ACL" "$R$GUEST" "$R$CHAINS/input/unisense-guest.nft" "$R$CHAINS/forward/unisense-guest.nft"
+			reload "" || true
+		fi
 	fi
 	echo "Done: this router is no longer connected to UniSense."
 	exit 0
@@ -54,15 +61,23 @@ if [ -f "$R$UNIWRT" ] && [ -f "$R$PLUGIN" ]; then
 else
 	[ -f "$R/usr/lib/rpcd/ucode.so" ] || die "the package rpcd-mod-ucode is missing. Run: $(add rpcd-mod-ucode)"
 	[ -f "$R/usr/lib/uhttpd_ubus.so" ] || die "the package uhttpd-mod-ubus is missing. Run: $(add uhttpd-mod-ubus)"
-	mkdir -p "$R/usr/share/rpcd/ucode" "$R/usr/share/rpcd/acl.d" "$R/lib/upgrade/keep.d"
+	mkdir -p "$R/usr/share/rpcd/ucode" "$R/usr/share/rpcd/acl.d" "$R/lib/upgrade/keep.d" "$R/etc/init.d" "$R$CHAINS/input" "$R$CHAINS/forward"
 	cat > "$R$PLUGIN.new" <<'UNISENSE_PLUGIN' && mv -f "$R$PLUGIN.new" "$R$PLUGIN" || die "could not write $PLUGIN (is the flash full?)"
 @PLUGIN@
 UNISENSE_PLUGIN
 	cat > "$R$ACL.new" <<'UNISENSE_ACL' && mv -f "$R$ACL.new" "$R$ACL" || die "could not write $ACL (is the flash full?)"
 @ACL@
 UNISENSE_ACL
+	# the guest network, for when UniSense makes one: nothing runs until then
+	cat > "$R$GUEST.new" <<'UNISENSE_GUEST' && chmod 755 "$R$GUEST.new" && mv -f "$R$GUEST.new" "$R$GUEST" || die "could not write $GUEST (is the flash full?)"
+@GUEST@
+UNISENSE_GUEST
+	cat > "$R$CHAINS/input/unisense-guest.nft" <<'UNISENSE_CHAIN' && cp "$R$CHAINS/input/unisense-guest.nft" "$R$CHAINS/forward/" || die "could not write to $CHAINS (is the flash full?)"
+@CHAIN@
+UNISENSE_CHAIN
+	"$R$GUEST" enable >/dev/null 2>&1 || true
 	# kept across firmware upgrades with "Keep settings"
-	printf '%s\n' "$PLUGIN" "$ACL" "$KEEP" > "$R$KEEP"
+	printf '%s\n' "$PLUGIN" "$ACL" "$GUEST" "/etc/rc.d/S19unisense-guest" "/etc/rc.d/K91unisense-guest" "$CHAINS/input/unisense-guest.nft" "$CHAINS/forward/unisense-guest.nft" "$KEEP" > "$R$KEEP"
 	reload unisense.ap || die "the helper did not start. Look at: logread | grep rpcd"
 fi
 
