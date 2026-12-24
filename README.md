@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.4.0 — health and controls in OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.48 shows this access point's processor, memory, storage, temperature and network ports, and can restart only its Wi-Fi, blink or switch off its lights and read its log. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.3.0 — guest Wi-Fi from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.47 can now make a guest Wi-Fi on this access point in one tap: Internet only, no VLAN needed, with an end and a speed limit. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.2.1 — Clearer Dev Logs reports.** Requests blocked by an antivirus or a lost connection no longer count as speed, and the report says how to get the missing part.
 - **v2.2.0 — run this access point from OPNsense.** With [UniSense](https://github.com/ox1d3x3/unisense) 1.46 you can change its Wi-Fi networks, passwords and channels, block devices and restart it from the firewall, once you allow that here. [How it works](#with-an-opnsense-firewall-unisense).
@@ -327,6 +328,7 @@ With managing allowed, also these:
 | `unisense.ap wifi_key` | Read the password of one network, when you press *Show* or *Share* in UniSense |
 | `unisense.ap block`, `kick` | Keep devices off the Wi-Fi, or make one connect again |
 | `unisense.ap reboot` | Restart the router |
+| `unisense.ap tool` | Restart only the Wi-Fi, blink or switch the lights, read the last 300 lines of the log |
 
 - **Guest Wi-Fi.** The guest network lives in this access point: its own bridge (`br-usguest`), addresses, DNS and firewall rules, all named `usguest` or `unisense_guest`. Guests reach the Internet through this router's own address, and no private address: not your devices, not this router's pages, not each other. A guest Wi-Fi is only accepted while those rules are loaded, and routing rules keep private addresses out of reach even if the firewall is stopped. It needs nftables and dnsmasq, which OpenWrt has by default. Deleting the guest Wi-Fi in UniSense, or removing this package, takes all of it away.
 - **A change that goes wrong is undone by the router itself.** It keeps a copy of the settings and puts it back after 90 seconds (longer on radar channels), unless UniSense has seen every network come back up.

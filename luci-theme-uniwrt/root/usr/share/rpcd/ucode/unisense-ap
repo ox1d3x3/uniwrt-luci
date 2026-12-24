@@ -20,6 +20,8 @@
 //                firewall a block ends by itself after some minutes
 //     kick       disconnects a device once, so that it connects again
 //     reboot
+//     tool       restarts the Wi-Fi, blinks or switches this router's lights, or returns the
+//                last lines of its log
 //   for the person signed in to LuCI:
 //     info       connected or not, may it manage, and when UniSense last asked
 //     known      the names UniSense sent (for UniWRT's own Network Map)
@@ -43,7 +45,7 @@ import { open, readfile, writefile, popen, lsdir, stat, mkdir, unlink, rename, c
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const PROTO = 1, API = 3, USER = 'unisense', ROLE = 'unisense-ap', MANAGE = 'unisense-ap-manage';
+const PROTO = 1, API = 4, USER = 'unisense', ROLE = 'unisense-ap', MANAGE = 'unisense-ap-manage';
 const DIR = '/tmp/unisense', NAMES = DIR + '/names.json', BANS = DIR + '/bans.json';
 const UNDO = '/tmp/unisense-undo';           // not in DIR: disconnecting must not take the way back away
 const UNDO_AFTER = 90, UNDO_MAX = 900, WIRELESS = '/etc/config/wireless';
@@ -57,6 +59,8 @@ const WIFI = getenv('UNISENSE_WIFI') ?? '/sbin/wifi', REBOOT = getenv('UNISENSE_
 const GUEST = getenv('UNISENSE_GUEST') ?? '/etc/init.d/unisense-guest', GUEST_RUN = getenv('UNISENSE_GUEST_RUN') ?? '/var/run/unisense-guest';
 const GUEST_NET = 'usguest', GUEST_BR = 'br-usguest';
 const DNSMASQ = getenv('UNISENSE_DNSMASQ') ?? '/usr/sbin/dnsmasq', NFT = getenv('UNISENSE_NFT') ?? '/usr/sbin/nft';
+const LED = getenv('UNISENSE_LED') ?? '/etc/init.d/led', LOGREAD = getenv('UNISENSE_LOGREAD') ?? '/sbin/logread';
+const SYS = getenv('UNISENSE_SYS') ?? '/sys', PROC = getenv('UNISENSE_PROC') ?? '/proc';
 const HOSTAPD = getenv('UNISENSE_HOSTAPD') ?? '/usr/sbin/hostapd';
 
 // kept while rpcd runs: when UniSense last asked, and the sessions it used
@@ -219,6 +223,69 @@ function guest_state(u) {
 	return { ok: !error, error, ip, rate: +(c.get('network', GUEST_NET, 'us_rate') ?? 0), leases };
 }
 
+// ---------------------------------------------------------------- how this router itself does
+// busy since the last question, in percent. Nothing waits here: the first answer has none
+let ticks;
+function cpu() {
+	let n = map(slice(split(trim(split(readfile(PROC + '/stat', 512) ?? '', '\n')[0] ?? ''), /[[:space:]]+/), 1, 9), (v) => +v);
+	if (length(n) < 5) return null;
+	let all = 0, idle = n[3] + n[4], was = ticks;
+	for (let v in n) all += v;
+	ticks = [ all, idle ];
+	if (!was || all - was[0] < 50) return null;          // half a second of one core: too short to say
+	return max(0, min(100, 100 - int((idle - was[1]) * 100 / (all - was[0]))));
+}
+
+// the hottest sensor, in whole degrees
+function heat() {
+	let top = 0, seen = [];
+	for (let z in lsdir(SYS + '/class/thermal') ?? []) if (match(z, /^thermal_zone[0-9]+$/)) push(seen, `${SYS}/class/thermal/${z}/temp`);
+	for (let h in lsdir(SYS + '/class/hwmon') ?? []) push(seen, `${SYS}/class/hwmon/${h}/temp1_input`);
+	for (let f in slice(seen, 0, 24)) {
+		let v = int(+(trim(readfile(f, 16) ?? '') || 0) / 1000);
+		if (v > top && v < 150) top = v;
+	}
+	return top || null;
+}
+
+// room for settings and packages: [ all, free ] in bytes. It hardly changes, so it is asked every ten minutes
+let flash, flash_at = 0;
+function room() {
+	if (flash && time() - flash_at < 600) return flash;
+	let p = popen('df -k /overlay 2>/dev/null || df -k / 2>/dev/null', 'r'), l = split(trim(p?.read('all') ?? ''), /[[:space:]]+/);
+	p?.close();
+	// …, blocks, used, available, percent, where
+	let n = length(l), all = +(l[n - 5] ?? 0), free = +(l[n - 3] ?? 0);
+	flash_at = time();
+	return flash = all > 0 && free >= 0 ? [ all * 1024, free * 1024 ] : null;
+}
+
+// the network sockets: [ name, plugged in, Mbit/s ]. Of a switch the sockets, not the chip's own link to it
+function ports() {
+	let own = {}, inside = {}, out = [];
+	for (let d in lsdir(SYS + '/class/net') ?? []) {
+		let at = `${SYS}/class/net/${d}`, ev = readfile(at + '/uevent', 512) ?? '', dsa = index(ev, 'DEVTYPE=dsa') >= 0;
+		if (stat(at + '/phy80211') || stat(at + '/bridge') || index(ev, 'DEVTYPE=wlan') >= 0 || !dsa && !stat(at + '/device')) continue;
+		own[d] = { dsa, index: trim(readfile(at + '/ifindex', 16) ?? '') };
+		if (dsa) inside[trim(readfile(at + '/iflink', 16) ?? '')] = true;
+	}
+	for (let d in sort(keys(own))) {
+		if (!own[d].dsa && inside[own[d].index]) continue;
+		let at = `${SYS}/class/net/${d}`, up = trim(readfile(at + '/carrier', 4) ?? '') == '1';
+		push(out, [ d, up, up ? max(0, int(+(trim(readfile(at + '/speed', 16) ?? '') || 0))) : 0 ]);
+	}
+	return slice(out, 0, 16);
+}
+
+// its lights: on, off, or null where OpenWrt can't switch them (before 25.12)
+let led;
+function lights_name(c) { let n; c.foreach('system', 'system', (s) => { n = s['.name']; }); return n; }
+function lights() {
+	led ??= index(readfile(LED, 32768) ?? '', 'turnoff()') >= 0 && length(lsdir(SYS + '/class/leds') ?? []) > 0;
+	let c = led ? cursor() : null, n = c ? lights_name(c) : null;
+	return n ? c.get('system', n, 'leds_off') != '1' : null;
+}
+
 function status(req) {
 	if (!allowed(req)) return { v: PROTO, error: 'not-paired' };
 	seen = time();
@@ -252,6 +319,7 @@ function status(req) {
 		host: b.hostname ?? '', model: b.model ?? b.board_name ?? '', os: b.release?.description ?? '',
 		uptime: i.uptime ?? 0, load: (i.load?.[0] ?? 0) / 65536.0,
 		memory: [ i.memory?.total ?? 0, i.memory?.available ?? i.memory?.free ?? 0 ],
+		sys: { cpu: cpu(), temp: heat(), flash: room(), ports: ports(), lights: lights() },
 		ap: at?.ap ?? true, mac: at?.mac, macs: own_macs(), radios, stations, guest,
 		names_sig: known_names().sig ?? ''
 	};
@@ -634,6 +702,32 @@ function reboot(req) {
 	return detached('sleep 2; ' + REBOOT) ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
 }
 
+// small things a person asks for. Every command here is fixed: nothing of the question gets into it
+function tool(req) {
+	if (!may_manage(req)) return DENIED;
+	let what = req.args?.what, ok = false;
+	if (what == 'log') {
+		let p = popen(LOGREAD + ' -l 300 2>/dev/null', 'r'), all = p?.read(262144) ?? '';
+		p?.close();
+		return { v: PROTO, ok: true, lines: map(slice(filter(split(all, '\n'), length), -300), (l) => substr(l, 0, 400)) };
+	}
+	if (what == 'wifi') {
+		if (pending()) return { v: PROTO, error: 'busy' };
+		ok = detached(`sleep 1; ${WIFI} down; sleep 2; ${WIFI} up`);
+	} else if (index([ 'find', 'dark', 'lights' ], what) >= 0) {
+		let on = lights();
+		if (on === null) return { v: PROTO, error: 'no-lights' };
+		if (what == 'find')                      // and back to how they were, by itself
+			ok = detached(`${LED} blink; sleep 20; ${LED} ${on ? 'turnon' : 'turnoff'}`);
+		else {
+			let c = cursor(), n = lights_name(c);
+			what == 'dark' ? c.set('system', n, 'leds_off', '1') : c.delete('system', n, 'leds_off');
+			ok = c.commit('system') && detached(`${LED} ${what == 'dark' ? 'turnoff' : 'turnon'}`);
+		}
+	} else return { v: PROTO, error: 'bad' };
+	return ok ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
+}
+
 function unpair() {
 	let c = cursor();
 	c.delete('rpcd', USER);
@@ -660,6 +754,7 @@ return {
 		guest: { args: { on: false, dns: '', rate: 0 }, call: guest },
 		block: { args: { macs: [], secs: 0 }, call: block },
 		kick: { args: { mac: '' }, call: kick },
-		reboot: { call: reboot }
+		reboot: { call: reboot },
+		tool: { args: { what: '' }, call: tool }
 	}
 };

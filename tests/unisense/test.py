@@ -36,7 +36,8 @@ PSK = 'planted-' + os.urandom(6).hex()          # random: searched for in proces
 ENV = dict(os.environ, LD_LIBRARY_PATH=PREFIX + '/lib', PATH=PREFIX + '/bin:' + PREFIX + '/sbin:' + os.environ['PATH'],
            UNISENSE_UHTTPD=T + '/uhttpd', UNISENSE_UHTTPD_UBUS=PREFIX + '/lib/uhttpd_ubus.so',
            UNISENSE_TLS_LIB=PREFIX + '/lib/libustream-ssl.so', ROUTER_STATE=T + '/state.json',
-           UNISENSE_WIFI=T + '/wifi', UNISENSE_REBOOT=T + '/reboot', UNISENSE_HOSTAPD=T + '/hostapd', UNISENSE_GUEST_RUN=T + '/guest')
+           UNISENSE_WIFI=T + '/wifi', UNISENSE_REBOOT=T + '/reboot', UNISENSE_HOSTAPD=T + '/hostapd', UNISENSE_GUEST_RUN=T + '/guest',
+           UNISENSE_LED=T + '/led', UNISENSE_LOGREAD=T + '/logread', UNISENSE_SYS=T + '/sys', UNISENSE_PROC=T + '/proc')
 HTTP, HTTPS = 18080, 18443
 procs, npass, fails = [], 0, []
 
@@ -229,7 +230,14 @@ def setup():
         f.write('#!/bin/sh\necho reboot >> %s/state.json.calls\n' % T)
     with open(T + '/hostapd', 'w') as f:                 # hostapd -vsae, -vowe
         f.write('#!/bin/sh\n[ "$1" = -vsae ] || [ "$1" = -vowe ]\n')
-    for f in ('wifi', 'reboot', 'hostapd'):
+    with open(T + '/led', 'w') as f:                     # OpenWrt 25.12's /etc/init.d/led, as far as it is used
+        f.write('#!/bin/sh\nturnoff() { :; }\necho "led $1" >> %s/state.json.calls\n' % T)
+    with open(T + '/logread', 'w') as f:
+        f.write('#!/bin/sh\n[ "$1 $2" = "-l 300" ] || exit 1\ni=0; while [ $i -lt 305 ]; do i=$((i + 1)); echo "Thu Dec 24 2026 daemon.info hostapd: line $i <b> & \\"quoted\\""; done\n')
+    machine()
+    with open(T + '/config/system', 'w') as f:
+        f.write("config system\n\toption hostname 'loft'\n\nconfig timeserver 'ntp'\n\toption enabled '1'\n")
+    for f in ('wifi', 'reboot', 'hostapd', 'led', 'logread'):
         os.chmod(T + '/' + f, 0o755)
     with open(T + '/config/uhttpd', 'w') as f:
         f.write("config uhttpd 'main'\n\tlist listen_http '0.0.0.0:%d'\n\tlist listen_https '0.0.0.0:%d'\n\toption cert '%s/crt'\n\toption key '%s/key'\n"
@@ -348,6 +356,33 @@ def aged(token, secs):
         os.kill(int(p), 15)
 
 
+def put(path, text):
+    os.makedirs(os.path.dirname(T + path), exist_ok=True)
+    with open(T + path, 'w') as f:
+        f.write(text)
+
+
+def machine():
+    """/proc and /sys of a router with a switch (its sockets are DSA ports behind eth0), a USB network card, two radios and a light"""
+    put('/proc/stat', 'cpu  1000 0 1000 8000 0 0 0 0 0 0\ncpu0 500 0 500 4000 0 0 0 0 0 0\n')
+    put('/sys/class/thermal/thermal_zone0/temp', '48700\n')
+    put('/sys/class/thermal/cooling_device0/type', 'fan\n')
+    put('/sys/class/hwmon/hwmon1/temp1_input', '61000\n')
+    put('/sys/class/hwmon/hwmon2/temp1_input', '\n')            # a radio that is off
+    put('/sys/class/leds/blue:status/brightness', '1\n')
+    for name, index, link, ev, carrier, speed in (('eth0', 2, 2, '', '1', '2500'), ('lan2', 3, 2, 'DEVTYPE=dsa', '1', '1000'), ('lan3', 4, 2, 'DEVTYPE=dsa', '0', '-1'),
+                                                 ('lan4', 5, 2, 'DEVTYPE=dsa', '1', '100'), ('eth1', 6, 6, '', '1', '-1'), ('phy0-ap0', 7, 7, 'DEVTYPE=wlan', '1', ''), ('br-lan', 8, 8, 'DEVTYPE=bridge', '1', '1000'), ('lo', 1, 1, '', '1', '')):
+        d = '/sys/class/net/%s/' % name
+        for k, v in (('ifindex', index), ('iflink', link), ('uevent', ev + '\nINTERFACE=' + name), ('carrier', carrier), ('speed', speed)):
+            put(d + k, '%s\n' % v)
+        if name in ('eth0', 'eth1', 'phy0-ap0'):
+            put(d + 'device/vendor', 'x')
+        if name == 'phy0-ap0':
+            put(d + 'phy80211/index', '0')
+        if name == 'br-lan':
+            put(d + 'bridge/stp_state', '0')
+
+
 def managing():
     def mine(method, args=None):
         return rpc(sid, 'unisense.ap', method, args)
@@ -359,10 +394,10 @@ def managing():
     # ---- the permission
     shutil.rmtree('/tmp/unisense-undo', ignore_errors=True)
     MANAGE = [('wifi', {}), ('guest', {'on': True}), ('wifi_set', {'rev': 'x', 'ops': []}), ('wifi_keep', {'token': '0' * 16}), ('wifi_undo', {'token': '0' * 16}),
-              ('wifi_key', {'id': 'default_radio0'}), ('block', {'macs': [], 'secs': 60}), ('kick', {'mac': 'aa:bb:cc:00:00:01'}), ('reboot', {})]
+              ('wifi_key', {'id': 'default_radio0'}), ('block', {'macs': [], 'secs': 60}), ('kick', {'mac': 'aa:bb:cc:00:00:01'}), ('reboot', {}), ('tool', {'what': 'log'})]
     d = local('pair')
     sid = sign_in(decode(d['code'])['k'])
-    check('a plain code: status, no managing', d['manage'] is False and mine('status')[1]['manage'] is False and mine('status')[1]['api'] == 3 and local('info')['manage'] is False)
+    check('a plain code: status, no managing', d['manage'] is False and mine('status')[1]['manage'] is False and mine('status')[1]['api'] == 4 and local('info')['manage'] is False)
     ok = [m for m, a in MANAGE if mine(m, a)[0] == 0]
     check('without the permission rpcd refuses every managing call', not ok, ok)
     check('and Wi-Fi details from iwinfo', rpc(sid, 'iwinfo', 'scan', {'device': 'radio0'})[0] != 0)
@@ -545,6 +580,29 @@ def managing():
     check('one that is not here', mine('kick', {'mac': 'aa:bb:cc:00:00:09'})[1].get('error') == 'gone')
     forget()
     check('restart, after the answer', mine('reboot')[1].get('ok') and calls() == [] and wait(lambda: calls() == ['reboot']), calls())
+    # ---- the router itself
+    first = mine('status')[1]['sys']
+    put('/proc/stat', 'cpu  1150 0 1100 8750 0 0 0 0 0 0\n')
+    y = mine('status')[1]['sys']
+    check('how busy its processor was since the last question', y['cpu'] == 25, (first, y))
+    check('too short a time says nothing', mine('status')[1]['sys']['cpu'] is None)
+    check('its hottest sensor, and room on its flash', y['temp'] == 61 and len(y['flash']) == 2 and y['flash'][0] >= y['flash'][1] > 0, y)
+    check('its sockets, not the link inside to its switch', y['ports'] == [['eth1', True, 0], ['lan2', True, 1000], ['lan3', False, 0], ['lan4', True, 100]], y['ports'])
+    check('its lights are on', y['lights'] is True)
+    forget()
+    check('lights off', mine('tool', {'what': 'dark'})[1].get('ok') and wait(lambda: calls() == ['led turnoff']) and mine('status')[1]['sys']['lights'] is False, calls())
+    check('OpenWrt keeps that, in its own setting', "option leds_off '1'" in open(T + '/config/system').read() and "option hostname 'loft'" in open(T + '/config/system').read())
+    check('and on', mine('tool', {'what': 'lights'})[1].get('ok') and wait(lambda: calls() == ['led turnoff', 'led turnon']) and mine('status')[1]['sys']['lights'] is True
+          and 'leds_off' not in open(T + '/config/system').read(), calls())
+    forget()
+    check('find it: blinks at once', mine('tool', {'what': 'find'})[1].get('ok') and wait(lambda: calls() == ['led blink']), calls())
+    check('and stops by itself', wait(lambda: calls() == ['led blink', 'led turnon'], 25), calls())
+    lines = mine('tool', {'what': 'log'})[1]['lines']
+    check('the last lines of its log, as they are', len(lines) == 300 and lines[-1].endswith('line 305 <b> & "quoted"'), (len(lines), lines[-1:]))
+    check('nothing else', [mine('tool', {'what': w})[1].get('error') for w in ('', 'reboot', 'log; reboot')] == ['bad'] * 3)
+    forget()
+    check('restarts only its Wi-Fi', mine('tool', {'what': 'wifi'})[1].get('ok') and wait(lambda: [c for c in calls() if c.startswith('wifi')] == ['wifi down', 'wifi up'], 8), calls())
+
     check('iwinfo answers', len(rpc(sid, 'iwinfo', 'freqlist', {'device': 'radio0'})[1]['results']) == 13)
 
     # ---- what is plugged in behind it: a real bridge with real ports
@@ -981,7 +1039,7 @@ def main():
     conf = open(T + '/config/rpcd').read()
     check('only a hash of the key is saved', code['k'] not in conf and "$1$" in conf, conf)
     check('the administrator\'s own sign-in is untouched', "option password '$p$root'" in conf and conf.count("config login") == 2, conf)
-    check('nothing else was changed', sorted(os.listdir(T + '/config')) == ['network', 'rpcd', 'uhttpd', 'wireless'])
+    check('nothing else was changed', sorted(os.listdir(T + '/config')) == ['network', 'rpcd', 'system', 'uhttpd', 'wireless'])
 
     # ---- the account
     check('a wrong key is refused', sign_in('0' * 48) is None and sign_in('') is None)
@@ -1012,7 +1070,7 @@ def main():
           'aa:bb:cc:00:00:03': ['Laptop', ''], 'aa:bb:cc:00:00:07': ['', 'fe80::1']}, k)
     check('status tells which names it has', rpc(sid, 'unisense.ap', 'status')[1]['names_sig'] == 'ab12')
     check('names are in memory only, readable by root only', oct(os.stat('/tmp/unisense/names.json').st_mode & 0o777) == '0o600' and
-          sorted(os.listdir(T + '/config')) == ['network', 'rpcd', 'uhttpd', 'wireless'])
+          sorted(os.listdir(T + '/config')) == ['network', 'rpcd', 'system', 'uhttpd', 'wireless'])
     many = {'aa:bb:%02x:%02x:00:01' % (i >> 8, i & 255): ['Device %d' % i, '192.168.1.1'] for i in range(700)}
     check('at most 500 names are kept', rpc(sid, 'unisense.ap', 'names', {'sig': 'cd', 'names': many})[1].get('kept') == 500)
 
