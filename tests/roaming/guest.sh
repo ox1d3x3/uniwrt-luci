@@ -57,10 +57,9 @@ X
 wpa_supplicant -i sta0 -c /tmp/sta.conf > /tmp/sta.out 2>&1 &
 cli() { wpa_cli -p /tmp/sta -i sta0 "$@"; }
 sleep 2
-(sleep 300 | wpa_cli -p /tmp/sta -i sta0) > /tmp/sta.log 2>&1 &      # what it hears
 for i in $(seq 20); do cli status | grep -q COMPLETED && break; sleep 1; done
 t "a device is on 2.4 GHz" 'cli status | grep -q "wpa_state=COMPLETED" && cli status | grep -q "freq=2437"' "$(cli status) $(cat /tmp/sta.out)"
-gone() { grep -c "CTRL-EVENT-DISCONNECTED" /tmp/sta.log; }
+gone() { grep -c "CTRL-EVENT-DISCONNECTED" /tmp/sta.out; }
 was="$(gone)"
 t "without help it can not even ask" 'cli neighbor_rep_request | grep -q FAIL'
 
@@ -81,8 +80,8 @@ t "the device stayed connected through all of it" '[ "$(gone)" = "$was" ] && cli
 cli disconnect >/dev/null; cli bss_flush 0 >/dev/null; cli reconnect >/dev/null
 for i in $(seq 20); do sleep 1; cli status | grep -q COMPLETED && break; done; sleep 1
 cli neighbor_rep_request; sleep 2
-grep "RRM-NEIGHBOR-REP" /tmp/sta.log
-t "it asks, and hears of 5 GHz with this name" 'grep "RRM-NEIGHBOR-REP-RECEIVED" /tmp/sta.log | grep -qi "$b.*chan=36"' "$(ubus call "$A" get_status | jsonfilter -e "@.rrm" -e "@.wnm")"
+grep "RRM-NEIGHBOR-REP" /tmp/sta.out
+t "it asks, and hears of 5 GHz with this name" 'grep "RRM-NEIGHBOR-REP-RECEIVED" /tmp/sta.out | grep -qi "$b.*chan=36"' "$(ubus call "$A" get_status | jsonfilter -e "@.rrm" -e "@.wnm")"
 if ubus -v list "$A" | grep -q bss_transition_request; then
 	t "this hostapd has 802.11v too" 'echo "$r" | grep -q "\"trans\": 2"' "$r"
 	w() { ubus call "$A" get_status | jsonfilter -e "@.wnm.$1"; }
@@ -92,6 +91,6 @@ if ubus -v list "$A" | grep -q bss_transition_request; then
 fi
 r="$(roam '{"what":"off"}')"
 t "switched off: the lists are empty" '[ "$(ubus call "$A" rrm_nr_list | jsonfilter -e "@.list[*]" | wc -l)" = 0 ]' "$(ubus call "$A" rrm_nr_list)"
-kill %1 %2 2>/dev/null
+kill %1 2>/dev/null
 echo "$P passed, $F failed"
 [ $F = 0 ]

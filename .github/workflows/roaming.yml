@@ -48,4 +48,4 @@ jobs:
         if: failure()
         run: |
           tail -30 serial.log
-          ssh -F ssh.conf o 'logread | tail -80; grep -i "rrm\|wnm\|EVENT" /tmp/sta.log | tail -40' || true
+          ssh -F ssh.conf o 'logread | tail -80; grep -i "rrm\|wnm\|EVENT" /tmp/sta.out | tail -40' || true
