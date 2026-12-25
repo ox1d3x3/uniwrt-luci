@@ -15,7 +15,7 @@ else
 	opkg install "$1" wpa-cli iw kmod-mac80211-hwsim >/dev/null
 fi
 set +e
-rmmod mac80211_hwsim 2>/dev/null; modprobe mac80211_hwsim radios=3 || insmod mac80211_hwsim radios=3
+rmmod mac80211_hwsim 2>/dev/null; sleep 1; insmod mac80211_hwsim radios=3; sleep 1; iw phy | grep Wiphy
 sleep 2
 rm -f /etc/config/wireless; wifi config; sleep 1; cat /etc/config/wireless | grep "wifi-device\|path\|phy"
 dev="$(uci show wireless | sed -n 's/^wireless\.\([^.]*\)=wifi-device/\1/p')"
