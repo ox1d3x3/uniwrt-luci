@@ -6,18 +6,22 @@ ok() { P=$((P + 1)); echo "  ok  $1"; }
 bad() { F=$((F + 1)); echo "FAIL  $1  $2"; }
 t() { if eval "$2"; then ok "$1"; else bad "$1" "$3"; fi; }
 
-set -e
-if command -v apk >/dev/null; then
-	apk update >/dev/null; apk del wpad-basic-mbedtls 2>/dev/null || true
-	apk add "$1" wpa-cli iw kmod-mac80211-hwsim >/dev/null
-else
-	opkg update >/dev/null; opkg remove wpad-basic-mbedtls 2>/dev/null || true
-	opkg install "$1" wpa-cli iw kmod-mac80211-hwsim >/dev/null
+if [ "$1" = prepare ]; then
+	set -e
+	if command -v apk >/dev/null; then
+		apk update >/dev/null; apk del wpad-basic-mbedtls >/dev/null 2>&1 || true
+		apk add "$2" wpa-cli iw kmod-mac80211-hwsim >/dev/null
+	else
+		opkg update >/dev/null; opkg remove wpad-basic-mbedtls >/dev/null 2>&1 || true
+		opkg install "$2" wpa-cli iw kmod-mac80211-hwsim >/dev/null
+	fi
+	f="$(grep -l mac80211_hwsim /etc/modules.d/*)"
+	echo "mac80211_hwsim radios=3" > "$f"
+	rm -f /etc/config/wireless
+	exit 0
 fi
-set +e
-rmmod mac80211_hwsim 2>/dev/null; sleep 1; insmod mac80211_hwsim radios=3; sleep 1; iw phy | grep Wiphy
-sleep 2
-rm -f /etc/config/wireless; wifi config; sleep 1; cat /etc/config/wireless | grep "wifi-device\|path\|phy"
+iw phy | grep Wiphy
+[ -s /etc/config/wireless ] || wifi config
 dev="$(uci show wireless | sed -n 's/^wireless\.\([^.]*\)=wifi-device/\1/p')"
 set -- $dev
 echo "radios: $*"
@@ -32,10 +36,10 @@ for r in $1 $2; do
 	i=$((i + 1))
 done
 uci set "wireless.$3.disabled=1"
-uci commit wireless; /etc/init.d/wpad restart; /etc/init.d/network restart; sleep 20      # netifd learns of Wi-Fi when it starts
+uci commit wireless; wifi reload; sleep 15
 ubus list 'hostapd.*'
 A="$(ubus list 'hostapd.*-ap0' | sed -n 1p)"; B="$(ubus list 'hostapd.*-ap0' | sed -n 2p)"
-[ -n "$B" ] || { echo "no two access points"; logread | tail -40; exit 1; }
+[ -n "$B" ] || { echo "no two access points"; logread | grep -iv "dnsmasq\|dropbear\|kmodloader" | tail -40; exit 1; }
 [ "$(ubus call "$A" get_status | jsonfilter -e '@.freq')" -lt 3000 ] || { x="$A"; A="$B"; B="$x"; }
 
 # the device
@@ -59,7 +63,7 @@ was="$(gone)"
 t "without help it can not even ask" 'cli neighbor_rep_request | grep -q FAIL'
 
 # UniSense's helper itself. Only who may call it is left out here: tests/unisense/test.py is about that
-sed 's/^function may_manage(req) {/&\n	return true;/' /tmp/unisense-ap > /usr/share/rpcd/ucode/unisense-ap
+sed 's/^function may_manage(req) {/&\n	return true;/' /root/unisense-ap > /usr/share/rpcd/ucode/unisense-ap
 /etc/init.d/rpcd restart; sleep 3
 roam() { ubus call unisense.ap roam "$1"; }
 own="$(roam '{"what":"own"}')"; echo "$own"

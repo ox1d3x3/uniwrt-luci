@@ -39,10 +39,11 @@ jobs:
       - name: Two access points and a device
         run: |
           scp -O -F ssh.conf tests/roaming/guest.sh luci-theme-uniwrt/root/usr/share/rpcd/ucode/unisense-ap o:/tmp/
-          # its network restarts on the way, so nothing hangs on this connection
-          ssh -F ssh.conf o "(sh /tmp/guest.sh ${{ matrix.wpad }}; echo \$? > /tmp/rc) > /tmp/out 2>&1 < /dev/null &"
-          for i in $(seq 60); do sleep 4; timeout 8 ssh -F ssh.conf o 'test -e /tmp/rc' && break; done
-          ssh -F ssh.conf o 'cat /tmp/out; exit $(cat /tmp/rc 2>/dev/null || echo 99)'
+          ssh -F ssh.conf o "sh /tmp/guest.sh prepare ${{ matrix.wpad }} && cp /tmp/guest.sh /tmp/unisense-ap /root/ && sync && reboot"
+          sleep 15
+          for i in $(seq 40); do ssh -F ssh.conf o true 2>/dev/null && break; sleep 3; done
+          sleep 10
+          ssh -F ssh.conf o "sh /root/guest.sh"
       - name: What it said
         if: failure()
         run: |
