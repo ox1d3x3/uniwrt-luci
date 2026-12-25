@@ -29,6 +29,9 @@ u.publish('network.interface', { dump: reply(() => {
 	return { interface: list };
 }) });
 
+// netifd tells the passwords here, too
+u.publish('network.wireless', { status: reply(() => W().wireless ?? {}) });
+
 // procd: starts what a service script asks for, ends it, and runs "start" when an interface it waits for comes up
 let services = {};
 function halt(name) {
@@ -87,7 +90,7 @@ function network(name) {   // a function: a loop's variable is shared by the clo
 	bans[name] = {};
 	return u.publish('hostapd.' + name, {
 		get_status: reply(() => W().bss[name]?.status),
-		get_clients: reply(() => ({ freq: W().bss[name].status.freq, clients: W().bss[name].clients })),
+		get_clients: reply(() => ({ freq: W().bss[name]?.status?.freq, clients: W().bss[name]?.clients ?? {} })),
 		list_bans: reply(() => ({ clients: filter(keys(bans[name]), (m) => bans[name][m] > time()) })),
 		del_client: { args: { addr: '', reason: 0, deauth: false, ban_time: 0 }, call: (req) => {
 			let a = req.args, w = W();

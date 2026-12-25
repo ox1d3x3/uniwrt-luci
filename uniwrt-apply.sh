@@ -48,6 +48,7 @@ R="${UNIWRT_ROOT:-}"
 KEEP="/lib/upgrade/keep.d/uniwrt-standalone"
 VERSION_FILE="/usr/share/ucode/luci/template/themes/uniwrt/version"
 CONFIG="/etc/config/uniwrt"
+GUEST="/etc/init.d/unisense-guest"
 FULL_MARK="/usr/share/rpcd/ucode/uniwrt-traffic"
 SYSCTL_FULL="/etc/sysctl.d/90-uniwrt-traffic.conf"
 
@@ -359,13 +360,17 @@ do_install() {
 		[ -f "$R$CONFIG" ] && cp -p "$R$CONFIG" "$TMP/uniwrt.config"
 		# removing the package also ends a UniSense connection: keep it here
 		if uci -q get rpcd.unisense >/dev/null; then cp -p "$R/etc/config/rpcd" "$TMP/rpcd.config" || true; fi
+		# ... and a guest Wi-Fi: not when the package finds no script to do it with
+		if uci -q get network.usguest >/dev/null && [ -f "$R$GUEST" ]; then mv -f "$R$GUEST" "$TMP/unisense-guest"; fi
 		if command -v apk >/dev/null 2>&1; then
 			apk del "$@" > "$TMP/pm.log" 2>&1 || {
+				[ ! -f "$TMP/unisense-guest" ] || cp -p "$TMP/unisense-guest" "$R$GUEST"
 				cat "$TMP/pm.log" >&2
 				die "apk could not remove $PKG — nothing else was changed. If apk mentions packages that are no longer available, 'cat /etc/apk/world' and 'apk del' those names first."
 			}
 		else
 			opkg remove "$@" > "$TMP/pm.log" 2>&1 || {
+				[ ! -f "$TMP/unisense-guest" ] || cp -p "$TMP/unisense-guest" "$R$GUEST"
 				cat "$TMP/pm.log" >&2
 				die "opkg could not remove $PKG — nothing else was changed."
 			}
@@ -452,6 +457,7 @@ do_install() {
 	elif grep -q 'uniwrt-ota daily' "$R/etc/crontabs/root" 2>/dev/null; then sed -i '/uniwrt-ota daily/d' "$R/etc/crontabs/root"; fi
 	drop_owut_remove
 	adopt_unisense
+	guard_guests
 	clear_caches
 
 	if [ "$EDITION" = full ]; then
@@ -476,6 +482,14 @@ do_install() {
 	say "Attended Sysupgrade will now work, and the theme stays installed across"
 	say "firmware upgrades made with \"Keep settings\" enabled."
 	say "Reload LuCI in your browser (Ctrl/Cmd+Shift+R)."
+}
+
+# A guest Wi-Fi that UniSense made is only as good as its rules, so they have to
+# load at every start. A firmware upgrade may have dropped that (up to 2.4.0).
+guard_guests() {
+	[ -x "$R$GUEST" ] && uci -q get network.usguest >/dev/null || return 0
+	"$R$GUEST" enable >/dev/null 2>&1 || true
+	"$R$GUEST" start >/dev/null 2>&1 || true
 }
 
 # unisense-connect.sh (the UniSense connection for OpenWrt without UniWRT) puts
@@ -648,6 +662,7 @@ do_package() {
 	uci -q set luci.themes.UniWRT=/luci-static/uniwrt
 	[ "$KEEPTHEME" = 1 ] || uci -q set luci.main.mediaurlbase=/luci-static/uniwrt
 	uci -q commit luci
+	guard_guests
 	clear_caches
 	sync
 	if [ "$EDITION" = full ] && [ -f "$SYSCTL_FULL" ]; then sysctl -q -p "$SYSCTL_FULL" >/dev/null 2>&1 || true; fi

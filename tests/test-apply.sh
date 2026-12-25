@@ -248,7 +248,8 @@ echo "apk \$*" >> "\$UNIWRT_ROOT/apk.log"
 case "\$1" in
   info) [ "\$3" = luci-theme-uniwrt ] && [ -f "\$UNIWRT_ROOT/pkg-installed" ] ;;
   del)  [ "$1" = fail ] && { echo "ERROR: unable to select packages:" >&2; echo "  luci-theme-aurora (no such package)" >&2; exit 1; }
-        # like the real removal: files go, postrm unregisters the theme
+        # like the real removal: a guest Wi-Fi goes with its script (prerm), files go, postrm unregisters the theme
+        [ ! -f "\$UNIWRT_ROOT/etc/init.d/unisense-guest" ] || { "$BB/uci" -q delete network.usguest.ipaddr; "$BB/uci" -q delete network.usguest; "$BB/uci" -q commit network; }
         rm -f "\$UNIWRT_ROOT/pkg-installed" "\$UNIWRT_ROOT/etc/config/uniwrt"
         rm -rf "\$UNIWRT_ROOT/www/luci-static/uniwrt" "\$UNIWRT_ROOT/usr/share/ucode/luci/template/themes/uniwrt" \
                "\$UNIWRT_ROOT/www/luci-static/resources/view/uniwrt" "\$UNIWRT_ROOT"/www/luci-static/resources/*-uniwrt.js
@@ -265,6 +266,7 @@ pkg_root() {
 	touch "$UNIWRT_ROOT/pkg-installed"
 }
 pkg_root 9; apk_stub ok
+: >> "$UNIWRT_ROOT/etc/config/network"; uci_ set network.usguest=interface; uci_ set network.usguest.ipaddr=172.30.77.1; uci_ commit network
 uci_ set attendedsysupgrade.owut=owut; uci_ add_list attendedsysupgrade.owut.remove=luci-theme-uniwrt
 uci_ add_list attendedsysupgrade.owut.remove=luci-app-foo; uci_ commit attendedsysupgrade
 check "status flags the package install" bash -c "PATH='$BB' '$BUSYBOX' sh '$SCRIPT' --status 2>&1 | grep -q 'as a package'"
@@ -272,6 +274,7 @@ check "switch to standalone succeeds" run --file "$ARCHIVE"
 check "package was removed" grep -q "apk del luci-theme-uniwrt" "$UNIWRT_ROOT/apk.log"
 check "settings carried over" grep -q "mode 'dark'" "$UNIWRT_ROOT/etc/config/uniwrt"
 check "all theme files back in place" all_present
+check "a guest Wi-Fi stays, with its script" bash -c "[ '$(uciget network.usguest.ipaddr)' = 172.30.77.1 ] && [ -x '$UNIWRT_ROOT/etc/init.d/unisense-guest' ]"
 check "theme re-registered and still active" bash -c "[ '$(uciget luci.themes.UniWRT)' = /luci-static/uniwrt ] && [ '$(uciget luci.main.mediaurlbase)' = /luci-static/uniwrt ]"
 check "owut remove entry for the theme dropped" bash -c "! UNIWRT_ROOT='$UNIWRT_ROOT' '$BB/uci' -q get attendedsysupgrade.owut.remove | grep -q luci-theme-uniwrt"
 check "…other owut remove entries kept" bash -c "UNIWRT_ROOT='$UNIWRT_ROOT' '$BB/uci' -q get attendedsysupgrade.owut.remove | grep -q luci-app-foo"

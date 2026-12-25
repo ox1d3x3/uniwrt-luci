@@ -82,6 +82,7 @@ def rpc(sid, obj, method, args=None, base=None):
 
 
 REPLIES = []
+BOOT, BOOT_COPY = '/etc/uci-defaults/00-unisense-undo', '/etc/unisense-undo.wireless'
 NOBODY = '0' * 32
 
 
@@ -310,6 +311,7 @@ def openwrt_root():
         os.makedirs(work)
         if d == 'etc':
             shutil.copy(pkg + '/etc/init.d/unisense-guest', up + '/init.d/')
+            os.makedirs(up + '/rc.d', exist_ok=True)
         if d == 'usr/share':
             shutil.copytree(pkg + '/usr/share/nftables.d', up + '/nftables.d', dirs_exist_ok=True)
         subprocess.check_call(['mount', '-t', 'overlay', 'overlay', '-o', 'lowerdir=/%s,upperdir=%s,workdir=%s' % (d, up, work), '/' + d])
@@ -489,6 +491,7 @@ def managing():
     check('as long as asked for, within limits', d['undo'] == 90)
     check('a wrong token keeps nothing', mine('wifi_keep', {'token': 'f' * 16})[1].get('error') == 'undone' and mine('wifi_keep', {'token': '../../x'})[1].get('error') == 'bad')
     check('kept', mine('wifi_keep', {'token': token})[1].get('ok') is True and mine('wifi')[1]['pending'] is None and [f for f in os.listdir('/tmp/unisense-undo') if f.startswith('wireless')] == [])
+    check('and nothing is left for the next start', not os.path.exists(BOOT) and not os.path.exists(BOOT_COPY))
     aged(token, 90)
     time.sleep(1.5)
     check('after that the timer changes nothing', conf() == c and calls() == ['wifi reload'], calls())
@@ -512,6 +515,23 @@ def managing():
         if name.startswith('rpcd'):
             sid = sign_in(decode(local('pair', {'manage': True})['code'])['k'])
     sid = sign_in(decode(local('pair', {'manage': True})['code'])['k'])
+    # ---- switched off before anybody confirmed it: what was in memory is gone, the timer too
+    check('undone: nothing is left for the next start either', not os.path.exists(BOOT) and not os.path.exists(BOOT_COPY))
+    forget()
+    d = change([dict(net, ssid='Dark')])
+    up = wait(lambda: calls() == ['wifi reload'])
+    check('the way back on the flash is for root only, and has no password in the script', oct(os.stat(BOOT_COPY).st_mode & 0o777) == '0o600' and PSK not in open(BOOT).read())
+    flash = {f: open(f).read() for f in (T + '/config/wireless', BOOT, BOOT_COPY)}
+    mine('wifi_undo', {'token': d['token']})
+    wait(lambda: calls().count('wifi reload') == 2)
+    for f, x in flash.items():                           # the flash as it was when the power went
+        with open(f, 'w') as h:
+            h.write(x)
+    shutil.rmtree('/tmp/unisense-undo', ignore_errors=True)
+    # what /etc/init.d/boot does with /etc/uci-defaults, which has nothing else in it here
+    x = subprocess.run(['busybox', 'sh', '-c', 'cd /etc/uci-defaults && for f in $(ls); do ( . "./$f" ) && a="$a $f"; done; rm -f $a'], capture_output=True, text=True)
+    check('switched off meanwhile: the next start puts the settings back', up and "ssid 'Dark'" in flash[T + '/config/wireless'] and conf() == good and
+          not os.path.exists(BOOT) and not os.path.exists(BOOT_COPY), (x.stderr, conf()[:300]))
     d = mine('wifi_set', {'rev': mine('wifi')[1]['rev'], 'ops': [dict(net, ssid='Undo me')], 'secs': 10 ** 9})[1]
     check('a radar channel gets longer, but never more than 15 minutes', d['undo'] == 900 and 890 <= mine('wifi')[1]['pending']['left'] <= 900 and
           subprocess.run(['pgrep', '-f', '^sleep 900$'], capture_output=True).returncode == 0, d)
@@ -628,6 +648,44 @@ def managing():
     for x in ('lan1', 'lan2'):
         subprocess.check_call(['ip', 'link', 'del', x])
 
+    # ---- the report
+    put('/proc/uptime', '172800.00 1.00\n')
+    put('/proc/loadavg', '0.10 0.10 0.10 1/99 1234\n')
+    put('/proc/meminfo', 'MemTotal:  240000 kB\nMemAvailable:  120000 kB\n')
+    put('/proc/cpuinfo', 'processor\t: 0\nprocessor\t: 1\n')
+    STATE['wireless'] = {'radio0': {'up': True, 'config': {'key': PSK}, 'interfaces': [{'config': {'ssid': 'Home', 'key': PSK}}]}, 'radio1': {'up': True}, 'radio2': {'disabled': True}}
+    STATE['bss']['phy0-ap0']['clients'] = {'aa:bb:cc:00:00:01': sta(-61, 1, 2)}
+    write_state()
+    os.unlink('/tmp/unisense-undo/undone')
+    change([dict(net, key='short')])
+    wait(lambda: write_state() or 'signal -61 to -61' in diag(), 5)
+    x = diag()
+    check('report: nothing stands out on a router that is fine', x.startswith('[look at this first]\nnothing stands out\n') and 'failed' not in x, x)
+    check('report: radios, networks, ports, UniSense', all(y in x for y in ('radio0: band 2g, channel 6, HE20, country AU, power auto: up', 'radio2: band 6g', 'switched off', 'phy0-ap0: ENABLED', '1 device, signal -61 to -61 dBm, 0 weak',
+          'lan4: up, 100', 'connected: yes, may manage', 'guest network: none', 'wifi_set: ')), x)
+    check('report: a refused change is in it', 'wifi_set refused: ' in x, x)
+    STATE['wireless']['radio1'] = {'up': False, 'retry_setup_failed': True}
+    STATE['bss']['phy0-ap0']['clients'] = {'aa:bb:cc:00:00:0%d' % i: sta(-80, 1, 2) for i in range(1, 5)}
+    STATE['bss']['phy0-ap0']['status']['airtime']['utilization'] = 230
+    write_state()
+    put('/sys/class/net/lan2/duplex', 'half\n')
+    put('/sys/class/net/lan2/carrier_changes', '400\n')
+    put('/sys/class/net/lan2/statistics/rx_errors', '5000\n')
+    put('/proc/meminfo', 'MemTotal:  240000 kB\nMemAvailable:  12000 kB\n')
+    put('/proc/loadavg', '9.10 9.10 9.10 1/99 1234\n')
+    wait(lambda: write_state() or 'weak signal' in diag(), 5)       # an earlier "wifi up" may still write the state
+    y = diag()
+    top = y.split('\n\n')[0]
+    check('report: what is wrong comes first', all(z in top for z in ('radio1 is switched on but does not run: OpenWrt gave up', '4 devices are on phy0-ap0 with a weak signal', 'phy0-ap0 is 90% busy', 'half duplex', 'lost and found its link 400 times',
+          'lan2 has 5000 errors', 'Only 5% of the memory', 'overloaded')), top)
+    check('report: no names, addresses or passwords', not any(z in x + y for z in (PSK, 'Home', 'Office', 'Upstairs', 'aa:bb:cc', '192.168.')) , x + y)
+    for f in ('duplex', 'carrier_changes', 'statistics/rx_errors'):
+        os.unlink(T + '/sys/class/net/lan2/' + f)
+    STATE['wireless']['radio1'] = {'up': True}
+    STATE['bss'].update({k: json.loads(json.dumps(v)) for k, v in START.items()})
+    write_state()
+    check('no account may ask for it', mine('diag')[0] != 0)
+
     # ---- without HTTPS
     sh('uci', 'delete', 'uhttpd.main.listen_https')
     sh('uci', 'commit', 'uhttpd')
@@ -644,6 +702,12 @@ def managing():
     STATE['bss'].update(START)
     write_state()
     REPLIES.clear()
+
+
+def diag():
+    """the router's own checks for a Dev Logs report"""
+    x = subprocess.run([PREFIX + '/bin/ucode', '-L', PREFIX + '/lib/ucode', os.path.join(PKG, '../uniwrt/diag.uc')], env=ENV, capture_output=True, text=True)
+    return x.stdout + x.stderr
 
 
 def inside(ns, *cmd, secs=10):
@@ -727,6 +791,14 @@ def guests():
     ok = wait(lambda: (mine('status').get('guest') or {}).get('ok'), 15)
     g = mine('status')['guest']
     check('it stands: rules, network and addresses', ok and g['ip'] == '172.30.77.1' and g['error'] == '', (g, open(T + '/log').read()[-600:]))
+    keep = '/usr/lib/upgrade/keep.d/unisense-guest' if os.path.islink('/lib') else '/lib/upgrade/keep.d/unisense-guest'
+    check('a firmware upgrade keeps that it starts with the router', os.path.exists('/etc/rc.d/S19unisense-guest') and '/etc/rc.d/S19unisense-guest' in open(keep).read().split(),
+          (os.listdir('/etc/rc.d') if os.path.isdir('/etc/rc.d') else 'no rc.d', os.path.exists(keep)))
+    os.unlink('/etc/rc.d/S19unisense-guest')
+    x = diag()
+    check('report: a guest network that does not start with the router', 'its rules do not load when this router starts' in x and 'guest network: ok' in x, x)
+    subprocess.run(['/etc/init.d/unisense-guest', 'enable'], env=ENV)
+    check('report: and one that does', diag().startswith('[look at this first]\nnothing stands out') or 'when this router starts' not in diag(), diag())
     check('nothing but its own part of the settings was changed', all(open(T + '/config/' + f).read() == x for f, x in other.items()) and 'dhcp' not in os.listdir(T + '/config'))
     run = [c for c in calls() if c.startswith('service unisense-guest')]
     check('one address service, on its bridge only', run and all('--interface=br-usguest' in c and 'br-lan' not in c for c in run) and
@@ -797,6 +869,7 @@ def guests():
     inside('pc', 'ip', 'route', 'replace', '172.30.77.0/24', 'via', '192.168.1.2')      # so that an answer would find its way
     got = [get('g1', u, 2) for u in ('http://192.168.1.1/', 'http://192.168.1.50/')]
     check('with every firewall rule gone a guest still does not get into the home network', not any(got), (got, ap('ip', 'rule').stdout))
+    check('…and so does a report', 'guests may not be kept apart' in diag().split('\n\n')[0])
     check('…and status says that the rules are gone', mine('status')['guest']['error'] == 'rules')
     check('asking for it again puts them back', mine('guest', {'on': True, 'dns': '192.168.1.1', 'rate': 0}).get('ok') and wait(lambda: mine('status')['guest']['ok'] and get('g1', 'http://203.0.113.9/', 2), 12))
 
@@ -1022,6 +1095,7 @@ def main():
     setup()
     if os.environ.get('ONLY') == 'guests':
         guests()
+        print('%d passed, %d failed' % (npass, len(fails)))
         return
     # ---- before connecting
     d = local('info')

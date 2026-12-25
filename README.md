@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.5.0 — Safer guest Wi-Fi, and reports that find problems.** Guest rules load again after a firmware upgrade, and a bad Wi-Fi change is undone even after a power cut. A Dev Logs report now says first what stands out: radios, channels, cables, guest network, memory.
 - **v2.4.0 — health and controls in OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.48 shows this access point's processor, memory, storage, temperature and network ports, and can restart only its Wi-Fi, blink or switch off its lights and read its log. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.3.0 — guest Wi-Fi from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.47 can now make a guest Wi-Fi on this access point in one tap: Internet only, no VLAN needed, with an end and a speed limit. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.2.1 — Clearer Dev Logs reports.** Requests blocked by an antivirus or a lost connection no longer count as speed, and the report says how to get the missing part.
@@ -198,6 +199,7 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
 - Slowest pages and requests, freezes, errors and router load, recorded in your browser while you use LuCI
 - A short speed test, and detailed recording (every request, frame rate, memory) that stops by itself after 24 hours
 - One-click report with a snapshot of the router, shown in full before you download it. Nothing is sent anywhere
+- *Look at this first*: the router checks its Wi-Fi, ports, guest network, memory and storage, and says what stands out
 
 **Software page**
 - **Upgrade all** button on *System → Software → Updates* (OpenWrt 25.12+, apk): upgrades every package with an update in one go, with the package count and a confirmation first. It runs the page's own `apk upgrade` helper. With opkg (23.05 / 24.10) it is not offered, because OpenWrt warns that upgrading every package there can break a router.
@@ -331,7 +333,7 @@ With managing allowed, also these:
 | `unisense.ap tool` | Restart only the Wi-Fi, blink or switch the lights, read the last 300 lines of the log |
 
 - **Guest Wi-Fi.** The guest network lives in this access point: its own bridge (`br-usguest`), addresses, DNS and firewall rules, all named `usguest` or `unisense_guest`. Guests reach the Internet through this router's own address, and no private address: not your devices, not this router's pages, not each other. A guest Wi-Fi is only accepted while those rules are loaded, and routing rules keep private addresses out of reach even if the firewall is stopped. It needs nftables and dnsmasq, which OpenWrt has by default. Deleting the guest Wi-Fi in UniSense, or removing this package, takes all of it away.
-- **A change that goes wrong is undone by the router itself.** It keeps a copy of the settings and puts it back after 90 seconds (longer on radar channels), unless UniSense has seen every network come back up.
+- **A change that goes wrong is undone by the router itself.** It keeps a copy of the settings and puts it back after 90 seconds (longer on radar channels), unless UniSense has seen every network come back up. If the router is switched off before that, it puts the settings back when it starts.
 - **A block ends by itself** within minutes when the firewall is gone, so nobody is locked out by a firewall that is off.
 - **Managing needs HTTPS** and the certificate from the code; without it the router refuses.
 - **Look only** and **Disconnect** on the same page end the access at once, also for a session that is still open.
@@ -352,7 +354,7 @@ wget -T 20 -O /tmp/unisense-connect.sh https://github.com/ox1d3x3/uniwrt-luci/re
 2. Press **Create report**, read through it, and press **Download**.
 3. Press **Open issue page** and drop the file into the form.
 
-Recording happens in the browser and stays there: totals per page and request, errors, and anything slow. It never contains what a request returned. For the report, the router adds its model, versions, load, memory, storage, UniWRT settings, installed LuCI apps, the names of the busiest programs, and log lines about the web interface, memory and storage. Addresses, Wi-Fi names, device names and the hostname are replaced on the router, before anything reaches the browser. GitHub issues are public, so please look through the file before attaching it.
+Recording happens in the browser and stays there: totals per page and request, errors, and anything slow. It never contains what a request returned. For the report, the router adds its model, versions, load, memory, storage, UniWRT settings, installed LuCI apps, the names of the busiest programs, and log lines about the web interface, Wi-Fi, memory and storage. It also checks its Wi-Fi radios, network ports, UniSense connection and guest network, and lists what stands out under *Look at this first*. Addresses, Wi-Fi names, device names and the hostname are replaced on the router, before anything reaches the browser. GitHub issues are public, so please look through the file before attaching it.
 
 LuCI does nothing while no page is open, and neither does Dev Logs: it is not a background service on the router.
 
