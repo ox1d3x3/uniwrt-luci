@@ -24,6 +24,10 @@
 //     reboot
 //     tool       restarts the Wi-Fi, blinks or switches this router's lights, or returns the
 //                last lines of its log
+//     backup     the settings of this router in one file, for the person who asks: with the Wi-Fi
+//                passwords, but without its own sign-ins and private keys
+//     update     what is known about new versions of UniWRT and OpenWrt; looks again, or lets
+//                UniWRT's own updater (/usr/libexec/uniwrt-ota) install the new UniWRT
 //   for the person signed in to LuCI:
 //     info       connected or not, may it manage, and when UniSense last asked
 //     known      the names UniSense sent (for UniWRT's own Network Map)
@@ -47,7 +51,7 @@ import { open, readfile, writefile, popen, lsdir, stat, mkdir, unlink, rename, c
 import { connect } from 'ubus';
 import { cursor } from 'uci';
 
-const PROTO = 1, API = 5, USER = 'unisense', ROLE = 'unisense-ap', MANAGE = 'unisense-ap-manage';
+const PROTO = 1, API = 6, USER = 'unisense', ROLE = 'unisense-ap', MANAGE = 'unisense-ap-manage';
 const DIR = '/tmp/unisense', NAMES = DIR + '/names.json', BANS = DIR + '/bans.json';
 const UNDO = '/tmp/unisense-undo';           // not in DIR: disconnecting must not take the way back away
 // the same way back on the flash, for a router that is switched off meanwhile: OpenWrt runs what is
@@ -67,6 +71,8 @@ const DNSMASQ = getenv('UNISENSE_DNSMASQ') ?? '/usr/sbin/dnsmasq', NFT = getenv(
 const LED = getenv('UNISENSE_LED') ?? '/etc/init.d/led', LOGREAD = getenv('UNISENSE_LOGREAD') ?? '/sbin/logread';
 const SYS = getenv('UNISENSE_SYS') ?? '/sys', PROC = getenv('UNISENSE_PROC') ?? '/proc';
 const HOSTAPD = getenv('UNISENSE_HOSTAPD') ?? '/usr/sbin/hostapd';
+const SYSUPGRADE = getenv('UNISENSE_SYSUPGRADE') ?? '/sbin/sysupgrade', OTA = getenv('UNISENSE_OTA') ?? '/usr/libexec/uniwrt-ota';
+const MAX_BACKUP = 600 * 1024;               // a message on the bus may have 1 MB, and this is sent as text
 
 // kept while rpcd runs: when UniSense last asked, and the sessions it used
 let seen = 0, sessions = {}, retired = {};
@@ -792,6 +798,37 @@ function tool(req) {
 	return ok ? { v: PROTO, ok: true } : { v: PROTO, error: 'no-save' };
 }
 
+// what "sysupgrade" would keep, but for what lets somebody in: passwords of this router's accounts, this
+// account, and private keys. Put back over a router that has its own, those stay as they are
+const SECRETS = '^/etc/(shadow|shadow-|passwd-|config/rpcd|config/luci-opkg|unisense-undo.*|uci-defaults/.*unisense.*|dropbear/.*host_key.*|ssh/ssh_host.*|uhttpd\\.(key|crt)|ssl/private/.*|acme/.*)$|\\.(key|p12|pfx)$';
+function backup(req) {
+	if (!may_manage(req)) return DENIED;
+	if (pending()) return { v: PROTO, error: 'busy' };
+	if (!stat(SYSUPGRADE)) return { v: PROTO, error: 'no-backup' };
+	let list = DIR + '/backup';
+	mkdir(DIR, 0o700);
+	system(`(${SYSUPGRADE} -l | grep '^/' | grep -vE '${SECRETS}' | sort -u) > ${list} 2>/dev/null`);
+	let files = filter(split(readfile(list, 262144) ?? '', '\n'), length), p = length(files) ? popen(`tar -C / -czf - -T ${list} 2>/dev/null`, 'r') : null, data = p?.read(MAX_BACKUP + 1) ?? '';
+	let rc = p?.close();
+	unlink(list);
+	if (length(data) > MAX_BACKUP) return { v: PROTO, error: 'too-big' };
+	if (rc != 0 || length(data) < 100 || index(files, '/etc/config/wireless') < 0) return { v: PROTO, error: 'no-backup' };
+	return { v: PROTO, ok: true, files: length(files), data: b64enc(data) };
+}
+
+// UniWRT's updater does the work and all the checks, the same as behind its button in LuCI
+function update(req) {
+	if (!may_manage(req)) return DENIED;
+	let what = { status: 'status', check: 'check force', start: 'start' }[req.args?.what ?? ''], d;
+	if (!what) return { v: PROTO, error: 'bad' };
+	if (!stat(OTA)) return { v: PROTO, error: 'no-uniwrt' };
+	if (what == 'start' && pending()) return { v: PROTO, error: 'busy' };
+	let p = popen(`${OTA} ${what} 2>/dev/null`, 'r'), text = p?.read(65536) ?? '';
+	p?.close();
+	try { d = json(text); } catch (e) { }
+	return type(d) == 'object' ? { v: PROTO, ok: true, state: d } : { v: PROTO, error: 'no-answer' };
+}
+
 function unpair() {
 	let c = cursor();
 	c.delete('rpcd', USER);
@@ -849,6 +886,8 @@ return {
 		block: { args: { macs: [], secs: 0 }, call: counted('block', block) },
 		kick: { args: { mac: '' }, call: counted('kick', kick, true) },
 		reboot: { call: counted('reboot', reboot, true) },
-		tool: { args: { what: '' }, call: counted('tool', tool, true) }
+		tool: { args: { what: '' }, call: counted('tool', tool, true) },
+		backup: { call: counted('backup', backup, true) },
+		update: { args: { what: '' }, call: counted('update', update) }
 	}
 };

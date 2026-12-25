@@ -37,7 +37,7 @@ ENV = dict(os.environ, LD_LIBRARY_PATH=PREFIX + '/lib', PATH=PREFIX + '/bin:' + 
            UNISENSE_UHTTPD=T + '/uhttpd', UNISENSE_UHTTPD_UBUS=PREFIX + '/lib/uhttpd_ubus.so',
            UNISENSE_TLS_LIB=PREFIX + '/lib/libustream-ssl.so', ROUTER_STATE=T + '/state.json',
            UNISENSE_WIFI=T + '/wifi', UNISENSE_REBOOT=T + '/reboot', UNISENSE_HOSTAPD=T + '/hostapd', UNISENSE_GUEST_RUN=T + '/guest', UNISENSE_HOME_EVERY='1', UNISENSE_HOME_IDLE='4',
-           UNISENSE_LED=T + '/led', UNISENSE_LOGREAD=T + '/logread', UNISENSE_SYS=T + '/sys', UNISENSE_PROC=T + '/proc')
+           UNISENSE_LED=T + '/led', UNISENSE_LOGREAD=T + '/logread', UNISENSE_SYSUPGRADE=T + '/sysupgrade', UNISENSE_OTA=T + '/ota', UNISENSE_SYS=T + '/sys', UNISENSE_PROC=T + '/proc')
 HTTP, HTTPS = 18080, 18443
 procs, npass, fails = [], 0, []
 
@@ -235,10 +235,15 @@ def setup():
         f.write('#!/bin/sh\nturnoff() { :; }\necho "led $1" >> %s/state.json.calls\n' % T)
     with open(T + '/logread', 'w') as f:
         f.write('#!/bin/sh\n[ "$1 $2" = "-l 300" ] || exit 1\ni=0; while [ $i -lt 305 ]; do i=$((i + 1)); echo "Thu Dec 24 2026 daemon.info hostapd: line $i <b> & \\"quoted\\""; done\n')
+    # "sysupgrade -l" lists what is kept; the updater's status is the real script's, only "start" is made up
+    with open(T + '/sysupgrade', 'w') as f:
+        f.write('#!/bin/sh\n[ "$1" = -l ] || exit 1\nfind /etc/config %s/keep -type f 2>/dev/null; cat %s/more 2>/dev/null; :\n' % (T, T))
+    with open(T + '/ota', 'w') as f:
+        f.write('#!/bin/sh\necho "ota $*" >> %s/state.json.calls\n[ "$1" != start ] || { echo \'{"version":"2.6.0","run":{"state":"running"}}\'; exit; }\nUNIWRT_ROOT=%s/otaroot exec sh %s/../../libexec/uniwrt-ota "$1"\n' % (T, T, PKG))
     machine()
     with open(T + '/config/system', 'w') as f:
         f.write("config system\n\toption hostname 'loft'\n\nconfig timeserver 'ntp'\n\toption enabled '1'\n")
-    for f in ('wifi', 'reboot', 'hostapd', 'led', 'logread'):
+    for f in ('wifi', 'reboot', 'hostapd', 'led', 'logread', 'sysupgrade', 'ota'):
         os.chmod(T + '/' + f, 0o755)
     with open(T + '/config/uhttpd', 'w') as f:
         f.write("config uhttpd 'main'\n\tlist listen_http '0.0.0.0:%d'\n\tlist listen_https '0.0.0.0:%d'\n\toption cert '%s/crt'\n\toption key '%s/key'\n"
@@ -396,10 +401,10 @@ def managing():
     # ---- the permission
     shutil.rmtree('/tmp/unisense-undo', ignore_errors=True)
     MANAGE = [('wifi', {}), ('guest', {'on': True}), ('home', {'on': True}), ('wifi_set', {'rev': 'x', 'ops': []}), ('wifi_keep', {'token': '0' * 16}), ('wifi_undo', {'token': '0' * 16}),
-              ('wifi_key', {'id': 'default_radio0'}), ('block', {'macs': [], 'secs': 60}), ('kick', {'mac': 'aa:bb:cc:00:00:01'}), ('reboot', {}), ('tool', {'what': 'log'})]
+              ('wifi_key', {'id': 'default_radio0'}), ('block', {'macs': [], 'secs': 60}), ('kick', {'mac': 'aa:bb:cc:00:00:01'}), ('reboot', {}), ('tool', {'what': 'log'}), ('backup', {}), ('update', {'what': 'status'})]
     d = local('pair')
     sid = sign_in(decode(d['code'])['k'])
-    check('a plain code: status, no managing', d['manage'] is False and mine('status')[1]['manage'] is False and mine('status')[1]['api'] == 5 and local('info')['manage'] is False)
+    check('a plain code: status, no managing', d['manage'] is False and mine('status')[1]['manage'] is False and mine('status')[1]['api'] == 6 and local('info')['manage'] is False)
     ok = [m for m, a in MANAGE if mine(m, a)[0] == 0]
     check('without the permission rpcd refuses every managing call', not ok, ok)
     check('and Wi-Fi details from iwinfo', rpc(sid, 'iwinfo', 'scan', {'device': 'radio0'})[0] != 0)
@@ -647,6 +652,42 @@ def managing():
     check('with VLANs: once each, and not one that is also on the way to the firewall', w == [['02:0f:0f:00:00:0a', 'lan2'], ['02:0f:0f:00:00:0b', 'lan2']], w)
     for x in ('lan1', 'lan2'):
         subprocess.check_call(['ip', 'link', 'del', x])
+
+    # ---- a copy of the settings
+    os.makedirs(T + '/keep/dropbear', exist_ok=True)
+    secret = 'root:' + os.urandom(6).hex()
+    bad = ['/etc/shadow', '/etc/config/rpcd', '/etc/dropbear/dropbear_ed25519_host_key', '/etc/uhttpd.key', '/etc/uhttpd.crt', '/etc/unisense-undo.wireless', T + '/keep/vpn.key']
+    with open(T + '/keep/vpn.key', 'w') as f:
+        f.write(secret)
+    with open(T + '/keep/notes with a space', 'w') as f:
+        f.write('hello')
+    with open(T + '/more', 'w') as f:
+        f.write('\n'.join(bad) + '\n/etc/hostname\n')
+    rc, d = mine('backup')
+    import io
+    import tarfile
+    tar = tarfile.open(fileobj=io.BytesIO(base64.b64decode(d.get('data', '')))) if d.get('ok') else None
+    names = sorted('/' + n.lstrip('/') for n in tar.getnames()) if tar else []
+    check('a copy of the settings: as they are, and OpenWrt can put it back', d.get('ok') is True and '/etc/config/wireless' in names and '/etc/config/network' in names and T + '/keep/notes with a space' in names and
+          tar.extractfile([m for m in tar.getmembers() if m.name.endswith('etc/config/wireless')][0]).read().decode() == conf(), (rc, d.get('error'), names))
+    check('no sign-in of this router and no private key in it', not [n for n in names if n in bad], names)
+    check('nothing of it stays behind', not os.path.exists('/tmp/unisense/backup'))
+    with open(T + '/keep/big', 'wb') as f:
+        f.write(os.urandom(900000))
+    check('one that is too big is not cut off', mine('backup')[1].get('error') == 'too-big')
+    shutil.rmtree(T + '/keep')
+    os.unlink(T + '/more')
+
+    # ---- new versions
+    os.makedirs(T + '/otaroot/tmp', exist_ok=True)
+    os.makedirs(T + '/otaroot/usr/share/ucode/luci/template/themes/uniwrt')
+    with open(T + '/otaroot/usr/share/ucode/luci/template/themes/uniwrt/version', 'w') as f:
+        f.write('2.6.0\n')
+    forget()
+    rc, d = mine('update', {'what': 'status'})
+    check('updates: what UniWRT\'s own updater knows', d.get('ok') is True and d['state']['version'] == '2.6.0' and d['state']['update'] is False and 'fw' in d['state'], d)
+    d = mine('update', {'what': 'start'})[1]
+    check('…and it starts that one, with fixed words only', d.get('ok') is True and calls() == ['ota status', 'ota start'] and mine('update', {'what': 'start; reboot'})[1].get('error') == 'bad' and mine('update')[1].get('error') == 'bad', (d, calls()))
 
     # ---- the report
     put('/proc/uptime', '172800.00 1.00\n')

@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.7.0 — backups and updates from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.50 can fetch this access point's settings as one file and install a new UniWRT when you press the button. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.6.0 — smart-home Wi-Fi from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.49 can keep TVs, plugs and cameras on a Wi-Fi of their own: they answer your devices, but can't open anything on your computers, phones or firewall. No VLAN needed. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.5.0 — Safer guest Wi-Fi, and reports that find problems.** Guest rules load again after a firmware upgrade, and a bad Wi-Fi change is undone even after a power cut. A Dev Logs report now says first what stands out: radios, channels, cables, guest network, memory.
 - **v2.4.0 — health and controls in OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.48 shows this access point's processor, memory, storage, temperature and network ports, and can restart only its Wi-Fi, blink or switch off its lights and read its log. [How it works](#with-an-opnsense-firewall-unisense).
@@ -333,6 +334,8 @@ With managing allowed, also these:
 | `unisense.ap block`, `kick` | Keep devices off the Wi-Fi, or make one connect again |
 | `unisense.ap reboot` | Restart the router |
 | `unisense.ap tool` | Restart only the Wi-Fi, blink or switch the lights, read the last 300 lines of the log |
+| `unisense.ap backup` | Read: the settings in one file, with the Wi-Fi passwords but without this router's sign-ins and private keys |
+| `unisense.ap update` | Look for new versions, or start UniWRT's own updater |
 
 - **Guest Wi-Fi.** The guest network lives in this access point: its own bridge (`br-usguest`), addresses, DNS and firewall rules, all named `usguest` or `unisense_guest`. Guests reach the Internet through this router's own address, and no private address: not your devices, not this router's pages, not each other. A guest Wi-Fi is only accepted while those rules are loaded, and routing rules keep private addresses out of reach even if the firewall is stopped. It needs nftables and dnsmasq, which OpenWrt has by default. Deleting the guest Wi-Fi in UniSense, or removing this package, takes all of it away.
 - **Smart-home Wi-Fi.** Its devices stay in your home network, and this router filters what passes between them and the rest where they enter its bridge (nftables, table `bridge unisense_home`, interfaces `ushome0`, `ushome1`, …). They get DHCP, DNS and, if you allow it, the Internet; at home they can only answer: a connection or question from one of your devices, or a search for devices. They can't claim the address of the firewall or of another device, or hand out addresses. IPv6 is kept out. The settings are in `/etc/config/unisense`. Without its rules this Wi-Fi is switched off, also at the next start.
