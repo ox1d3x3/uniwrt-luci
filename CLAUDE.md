@@ -1,0 +1,46 @@
+# UniWRT: notes for AI assistants
+
+LuCI theme for OpenWrt 23.05, 24.10 and 25.12, for routers that may be slow. Read this instead of exploring the repository; open only the files a task needs.
+
+## Commands (quiet: they print failures and one last line)
+
+| Command | What it does |
+|---|---|
+| `scripts/dev.sh check` | Static QA and installer tests, about a minute. Before every push. |
+| `scripts/dev.sh services` | UniSense connection on OpenWrt's real services, about 5 minutes. After changes to `root/`. Needs root; `ONLY=core` or `ONLY=guests` runs half. |
+| `scripts/dev.sh ci` | Waits for the CI run of HEAD. Do not poll by hand or read whole logs. Exit code 2: still running, call it again. |
+
+Do not print `README.md` (45 KB), `tests/unisense/test.py` or CI logs as a whole. Use `grep -n` and line ranges.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `luci-theme-uniwrt/htdocs/luci-static/uniwrt/css/cascade.css` | All styles |
+| `luci-theme-uniwrt/htdocs/luci-static/resources/*-uniwrt.js` | Menu, header status, updates, Dev Logs, UniSense button |
+| `…/resources/view/uniwrt/` | Pages: overview, network map, settings, Dev Logs |
+| `luci-theme-uniwrt/ucode/template/themes/uniwrt/` | Header, footer, sign-in, **`version`** |
+| `luci-theme-uniwrt/root/usr/libexec/` | `uniwrt-ota` (updates), `uniwrt-report` (Dev Logs, router part) |
+| `luci-theme-uniwrt/root/usr/share/uniwrt/diag.uc` | "Look at this first" checks in a report |
+| `luci-theme-uniwrt/root/usr/share/rpcd/ucode/unisense-ap` | Everything UniSense may ask or change |
+| `luci-theme-uniwrt/root/etc/init.d/unisense-guest` | Guest network and its rules |
+| `luci-theme-uniwrt-full/` | Full edition add-on (Traffic Map) |
+| `uniwrt-apply.sh` | Installer, updater and uninstaller |
+
+## Release
+
+1. New number in the `version` file, `.github/release-notes/<version>.md` for users, one line under *What's new* in `README.md`.
+2. `scripts/dev.sh check`, commit, push to `main`, `scripts/dev.sh ci`. CI publishes a version that has no tag yet.
+3. Changes to CI, tests or docs need no new version. Several fixes go in one release.
+
+More than one chat works on `main`: `git fetch` and fast-forward before starting and before pushing.
+
+## Rules
+
+- No change of the look unless asked. No extra work for the router: no new polling, nothing in the background.
+- New texts need Spanish and Chinese translations (`po/`), or QA fails.
+- A new command for the browser needs an entry in the ACL file; users then have to sign in again.
+- ucode: check complete values with `whole(v, /^…$/)`, never `match()`. Since OpenWrt 25.12.7 `^` and `$` also match at a line break.
+- `unisense-ap` runs inside rpcd: never call `iwinfo`, `luci-rpc`, `session` or `uci` over ubus from it, or LuCI hangs. The replies of `status` and `names` and the pairing code are read by UniSense: do not change their format.
+- Makefiles: `conffiles`, `prerm` and `postrm` go above `include luci.mk`, or they are silently left out.
+- Reports must not contain names, addresses or passwords. Say honestly what was not tested on a real router.

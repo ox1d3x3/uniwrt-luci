@@ -1545,7 +1545,7 @@ def main():
         subprocess.check_call(['umount', '/usr/share/ucode'])
 
     # ---- a guest network, with real packets
-    if ROOT:
+    if ROOT and os.environ.get('ONLY') != 'core':        # (ONLY=guests runs these)
         guests()
         smart_home()
 

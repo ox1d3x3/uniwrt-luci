@@ -1,11 +1,35 @@
 #!/usr/bin/env bash
 # Run inside the release-specific OpenWrt SDK image.
 set -euo pipefail
-if [ -f setup.sh ]; then bash setup.sh; fi
+# /cache is kept between CI runs. The SDK (250 MB, never changes) comes from a public
+# mirror that can take 20 minutes on a bad day. setup.sh still checks OpenWrt's
+# signature and the checksum every time, whether the file is new or kept.
+if [ -d /cache ]; then
+    mkdir -p /cache/sdk /cache/dl "$HOME/shim"
+    cat > "$HOME/shim/wget" <<'WGET'
+#!/bin/bash
+# setup.sh calls: wget -nv URL [-O FILE]
+args=("$@"); url="" out=""
+while [ $# -gt 0 ]; do case "$1" in -O) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done
+out="${out:-${url##*/}}"; keep="/cache/sdk/${out##*/}"
+if [ ! -s "$keep" ]; then
+    # below 1 MB/s for 20 s: ask again, which usually gives another mirror
+    for try in 1 2 3 4; do
+        curl -fsSL --connect-timeout 20 --speed-limit 1000000 --speed-time 20 -o "$keep.part" "$url" && mv "$keep.part" "$keep" && break
+        echo "[sdk] try $try for ${out##*/} was slow or failed" >&2
+    done
+fi
+[ -s "$keep" ] && cp "$keep" "$out" && exit 0
+exec /usr/bin/wget "${args[@]}"
+WGET
+    chmod +x "$HOME/shim/wget"
+fi
+if [ -f setup.sh ]; then PATH="$HOME/shim:$PATH" bash setup.sh; fi
+if [ -d /cache ]; then rm -rf dl; ln -s /cache/dl dl; fi
 sed -e 's,https://git.openwrt.org/feed/,https://github.com/openwrt/,' \
     -e 's,https://git.openwrt.org/project/,https://github.com/openwrt/,' \
     -e 's,https://git.openwrt.org/openwrt/,https://github.com/openwrt/,' \
-    feeds.conf.default > feeds.conf
+    feeds.conf.default | grep -E '^src-[a-z-]+ (base|packages|luci) ' > feeds.conf   # all that LuCI needs
 # Feed indexing and package preparation may write into the feed directory.
 feed_dir="$(mktemp -d)"
 cp -R "/feed/$PACKAGE" "$feed_dir/"
@@ -29,8 +53,12 @@ make defconfig
 for pkg in "$PACKAGE" "$FULL" "${langpkgs[@]}"; do
     grep -Eq "^CONFIG_PACKAGE_${pkg}=[ym]$" .config
 done
-make -j"$(nproc)" "package/$PACKAGE/compile" V=s
-make -j"$(nproc)" "package/$FULL/compile" V=s
+for pkg in "$PACKAGE" "$FULL"; do
+    # thousands of lines nobody reads, unless it fails
+    make -j"$(nproc)" "package/$pkg/compile" V=s > "/tmp/$pkg.log" 2>&1 || {
+        grep -nE 'error|Error|No such file' "/tmp/$pkg.log" | tail -20; tail -40 "/tmp/$pkg.log"; echo "::error::building $pkg failed"; exit 1; }
+    echo "[sdk] $pkg built"
+done
 for pkg in "$PACKAGE" "$FULL" "${langpkgs[@]}"; do
     mapfile -t files < <(find bin/packages -type f -name "${pkg}[-_][0-9]*.$EXT")
     if [ "${#files[@]}" -ne 1 ]; then

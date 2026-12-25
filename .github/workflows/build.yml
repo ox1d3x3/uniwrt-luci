@@ -25,6 +25,7 @@ on:
       - 'scripts/**'
       - 'tests/**'
       - 'README.md'
+      - 'CLAUDE.md'
   pull_request:
     paths:
       - 'luci-theme-uniwrt/**'
@@ -48,24 +49,35 @@ jobs:
   qa:
     name: Static QA
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
+    outputs:
+      build: ${{ steps.plan.outputs.build }}
+      unisense: ${{ steps.plan.outputs.unisense }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Install QA dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y nodejs python3-yaml
+          # the runner has both; only for a day when it does not
+          { command -v node && python3 -c 'import yaml'; } >/dev/null || { sudo apt-get update && sudo apt-get install -y nodejs python3-yaml; }
 
       - name: Run static QA
         run: bash ./qa-static.sh
 
+      # a new version gets every job; other changes only what they can break
+      - name: Decide what else has to run
+        id: plan
+        run: sh scripts/ci-plan.sh >> "$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.label }}
     needs: qa
+    if: needs.qa.outputs.build == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # building only reads the repo; publishing happens in the release job
     permissions:
       contents: read
@@ -89,8 +101,12 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Keep the SDK and source downloads
+        uses: actions/cache@v4
         with:
-          fetch-depth: 0
+          path: sdk-cache
+          key: sdk-1-${{ matrix.arch }}
 
       - name: Build the country database (DB-IP, CC BY 4.0)
         run: |
@@ -109,10 +125,10 @@ jobs:
           EXT: ${{ matrix.extension }}
         run: |
           set -euo pipefail
-          mkdir dist
-          sudo chown 1000:1000 dist
+          mkdir -p dist sdk-cache
+          sudo chown -R 1000:1000 dist sdk-cache
           docker run --rm --entrypoint bash -e PACKAGE -e FEEDNAME -e SDK_RELEASE -e THEME_RELEASE -e EXT \
-            -v "$PWD:/feed:ro" -v "$PWD/dist:/out" "$SDK_IMAGE" /feed/scripts/build-sdk.sh
+            -v "$PWD:/feed:ro" -v "$PWD/dist:/out" -v "$PWD/sdk-cache:/cache" "$SDK_IMAGE" /feed/scripts/build-sdk.sh
 
       - name: Check that the packages are complete
         run: python3 scripts/check-packages.py dist/luci-theme-uniwrt*.${{ matrix.extension }}
@@ -140,15 +156,18 @@ jobs:
           if-no-files-found: error
 
   test-unisense:
-    name: UniSense connection on OpenWrt ${{ matrix.release }}'s own services
+    name: UniSense on OpenWrt ${{ matrix.release }}'s own services (${{ matrix.part }})
     needs: qa
+    if: needs.qa.outputs.unisense == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
         release: ['23.05.6', '24.10.6', '25.12.7']
+        part: [core, guests]   # side by side: together they take five minutes
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -168,12 +187,13 @@ jobs:
         run: |
           src="$RUNNER_TEMP/unisense"
           [ -f "$src/misc/theme-unisense/src/opnsense/scripts/unisense/accesspoints.py" ] || { echo "::warning::this UniSense has no access point client yet"; src=""; }
-          sudo env "PATH=$PATH" python3 tests/unisense/test.py "$RUNNER_TEMP/owrt" $src
+          sudo env "PATH=$PATH" "ONLY=${{ matrix.part }}" python3 tests/unisense/test.py "$RUNNER_TEMP/owrt" $src
 
   test-standalone:
     name: Test standalone install (OpenWrt BusyBox, uci, apk)
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
@@ -186,14 +206,33 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Install build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y busybox cmake pkg-config libjson-c-dev meson ninja-build libssl-dev zlib1g-dev
+      # built from OpenWrt's current sources, so made again every week
+      - name: Which week is it
+        id: week
+        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the router's tools
+        id: tools
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/owtools
+            !${{ runner.temp }}/owtools/work
+          key: owtools-1-${{ steps.week.outputs.week }}-${{ hashFiles('tests/setup-openwrt-tools.sh') }}
 
       - name: Build OpenWrt's BusyBox, uci and apk
+        if: steps.tools.outputs.cache-hit != 'true'
         shell: bash   # -o pipefail: a failed build must not fall through to the stubs
-        run: bash tests/setup-openwrt-tools.sh "$RUNNER_TEMP/owtools" | tail -n1 | tr ' ' '\n' >> "$GITHUB_ENV"
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake pkg-config libjson-c-dev meson ninja-build libssl-dev zlib1g-dev
+          bash tests/setup-openwrt-tools.sh "$RUNNER_TEMP/owtools" | tail -n1
+
+      - name: Use them
+        run: |
+          command -v busybox >/dev/null || { sudo apt-get update && sudo apt-get install -y busybox; }
+          o="$RUNNER_TEMP/owtools"
+          printf '%s\n' "BUSYBOX=$o/busybox" "BUSYBOX_LINKS=$o/busybox.links" "UCI_BIN=$o/uci" "APK_BIN=$o/apk" >> "$GITHUB_ENV"
 
       - name: Test with the router's tools (incl. real apk migration of the 25.12 package)
         shell: bash
@@ -211,9 +250,14 @@ jobs:
 
   release:
     name: Publish GitHub release
-    needs: [build, test-standalone, test-unisense]
-    if: github.event_name != 'pull_request'
+    needs: [qa, build, test-standalone, test-unisense]
+    # test-unisense may be left out (see scripts/ci-plan.sh), but never fail
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && needs.qa.result == 'success' &&
+      needs.build.result == 'success' && needs.test-standalone.result == 'success' &&
+      (needs.test-unisense.result == 'success' || (needs.test-unisense.result == 'skipped' && needs.qa.outputs.unisense == 'false'))
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
