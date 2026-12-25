@@ -32,7 +32,7 @@ for r in $1 $2; do
 	i=$((i + 1))
 done
 uci set "wireless.$3.disabled=1"
-uci commit wireless; wifi reload; sleep 12
+uci commit wireless; /etc/init.d/wpad restart; /etc/init.d/network restart; sleep 20      # netifd learns of Wi-Fi when it starts
 ubus list 'hostapd.*'
 A="$(ubus list 'hostapd.*-ap0' | sed -n 1p)"; B="$(ubus list 'hostapd.*-ap0' | sed -n 2p)"
 [ -n "$B" ] || { echo "no two access points"; logread | tail -40; exit 1; }
