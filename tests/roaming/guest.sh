@@ -36,10 +36,10 @@ for r in $1 $2; do
 	i=$((i + 1))
 done
 uci set "wireless.$3.disabled=1"
-uci commit wireless; wifi reload; sleep 15
+uci commit wireless; logger MARK; sleep 1; wifi reload; sleep 15
 ubus list 'hostapd.*'
-A="$(ubus list 'hostapd.*-ap0' | sed -n 1p)"; B="$(ubus list 'hostapd.*-ap0' | sed -n 2p)"
-[ -n "$B" ] || { echo "no two access points"; logread | grep -iv "dnsmasq\|dropbear\|kmodloader" | tail -40; exit 1; }
+A="$(ubus list 'hostapd.*' | grep ap0 | sed -n 1p)"; B="$(ubus list 'hostapd.*' | grep ap0 | sed -n 2p)"
+[ -n "$B" ] || { echo "no two access points"; uci show wireless; logread | sed -n '/MARK/,$p' | cut -c20-150 | grep -iv "dnsmasq\|dropbear" | head -40; exit 1; }
 [ "$(ubus call "$A" get_status | jsonfilter -e '@.freq')" -lt 3000 ] || { x="$A"; A="$B"; B="$x"; }
 
 # the device
