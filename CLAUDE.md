@@ -31,7 +31,7 @@ Do not print `README.md` (45 KB), `tests/unisense/test.py` or CI logs as a whole
 
 1. New number in the `version` file, `.github/release-notes/<version>.md` for users, one line under *What's new* in `README.md`.
 2. `scripts/dev.sh check`, commit, push to `main`, `scripts/dev.sh ci`. CI publishes a version that has no tag yet.
-3. Changes to CI, tests or docs need no new version. Several fixes go in one release.
+3. A push runs only the jobs its files need (`scripts/ci-plan.sh`); a new version runs all of them. Changes to CI, tests or docs need no new version. Several fixes go in one release.
 
 More than one chat works on `main`: `git fetch` and fast-forward before starting and before pushing.
 
