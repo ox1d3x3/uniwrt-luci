@@ -17,7 +17,7 @@ c.foreach('wireless', 'wifi-iface', (s) => {
 	if (!r || r.s.disabled == '1' || s.disabled == '1' || (s.mode ?? 'ap') != 'ap' || r.s.channel == w.broken) return;
 	let ch = r.s.channel == 'auto' ? (r.s.band == '2g' ? 1 : 36) : +r.s.channel, dfs = ch >= 52 && ch <= 144;
 	if (dfs && w.cac) { late = true; if (ARGV[1] != 'late') { r.n++; return; } }
-	let name = `phy${r.phy}-ap${r.n++}`, was = filter(values(old), (o) => o.status.ssid == s.ssid && (o.status.freq < 3000) == (r.s.band == '2g'))[0];
+	let name = s.ifname ?? `phy${r.phy}-ap${r.n++}`, was = filter(values(old), (o) => o.status.ssid == s.ssid && (o.status.freq < 3000) == (r.s.band == '2g'))[0];
 	w.bss[name] = { clients: was?.clients ?? {}, status: { driver: 'nl80211', status: 'ENABLED', ssid: s.ssid,
 		freq: r.s.band == '2g' ? 2407 + 5 * ch : r.s.band == '6g' ? 5950 + 5 * ch : 5000 + 5 * ch, channel: ch,
 		airtime: { time: 100, time_busy: 20, utilization: 51 }, dfs: { cac_seconds: 0, cac_active: false, cac_seconds_left: 0 } } };

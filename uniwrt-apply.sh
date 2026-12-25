@@ -360,8 +360,8 @@ do_install() {
 		[ -f "$R$CONFIG" ] && cp -p "$R$CONFIG" "$TMP/uniwrt.config"
 		# removing the package also ends a UniSense connection: keep it here
 		if uci -q get rpcd.unisense >/dev/null; then cp -p "$R/etc/config/rpcd" "$TMP/rpcd.config" || true; fi
-		# ... and a guest Wi-Fi: not when the package finds no script to do it with
-		if uci -q get network.usguest >/dev/null && [ -f "$R$GUEST" ]; then mv -f "$R$GUEST" "$TMP/unisense-guest"; fi
+		# ... and a guest or smart-home Wi-Fi: not when the package finds no script to do it with
+		if kept_apart && [ -f "$R$GUEST" ]; then mv -f "$R$GUEST" "$TMP/unisense-guest"; fi
 		if command -v apk >/dev/null 2>&1; then
 			apk del "$@" > "$TMP/pm.log" 2>&1 || {
 				[ ! -f "$TMP/unisense-guest" ] || cp -p "$TMP/unisense-guest" "$R$GUEST"
@@ -484,10 +484,13 @@ do_install() {
 	say "Reload LuCI in your browser (Ctrl/Cmd+Shift+R)."
 }
 
-# A guest Wi-Fi that UniSense made is only as good as its rules, so they have to
+# is there a guest or a smart-home Wi-Fi that UniSense made?
+kept_apart() { uci -q get network.usguest >/dev/null || uci -q get unisense.home >/dev/null; }
+
+# Those are only as good as their rules, so they have to
 # load at every start. A firmware upgrade may have dropped that (up to 2.4.0).
 guard_guests() {
-	[ -x "$R$GUEST" ] && uci -q get network.usguest >/dev/null || return 0
+	[ -x "$R$GUEST" ] && kept_apart || return 0
 	"$R$GUEST" enable >/dev/null 2>&1 || true
 	"$R$GUEST" start >/dev/null 2>&1 || true
 }
@@ -506,7 +509,7 @@ adopt_unisense() {
 
 # The account made for a UniSense firewall (System -> UniWRT Theme). Only a
 # real uninstall ends that connection, not a switch between the two installs.
-# a guest Wi-Fi that UniSense made must not stay without its rules
+# a guest or smart-home Wi-Fi that UniSense made must not stay without its rules
 drop_guests() {
 	g="$R/etc/init.d/unisense-guest"
 	[ -x "$g" ] && standalone_installed || return 0

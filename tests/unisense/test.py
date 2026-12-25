@@ -36,7 +36,7 @@ PSK = 'planted-' + os.urandom(6).hex()          # random: searched for in proces
 ENV = dict(os.environ, LD_LIBRARY_PATH=PREFIX + '/lib', PATH=PREFIX + '/bin:' + PREFIX + '/sbin:' + os.environ['PATH'],
            UNISENSE_UHTTPD=T + '/uhttpd', UNISENSE_UHTTPD_UBUS=PREFIX + '/lib/uhttpd_ubus.so',
            UNISENSE_TLS_LIB=PREFIX + '/lib/libustream-ssl.so', ROUTER_STATE=T + '/state.json',
-           UNISENSE_WIFI=T + '/wifi', UNISENSE_REBOOT=T + '/reboot', UNISENSE_HOSTAPD=T + '/hostapd', UNISENSE_GUEST_RUN=T + '/guest',
+           UNISENSE_WIFI=T + '/wifi', UNISENSE_REBOOT=T + '/reboot', UNISENSE_HOSTAPD=T + '/hostapd', UNISENSE_GUEST_RUN=T + '/guest', UNISENSE_HOME_EVERY='1', UNISENSE_HOME_IDLE='4',
            UNISENSE_LED=T + '/led', UNISENSE_LOGREAD=T + '/logread', UNISENSE_SYS=T + '/sys', UNISENSE_PROC=T + '/proc')
 HTTP, HTTPS = 18080, 18443
 procs, npass, fails = [], 0, []
@@ -395,11 +395,11 @@ def managing():
     BAD = ['ff:ff:ff:ff:ff:ff', '00:00:00:00:00:00', '01:00:5e:00:00:01', '33:33:00:00:00:01', '', 'x', None, 5, ['aa:bb:cc:00:00:01'], {}]
     # ---- the permission
     shutil.rmtree('/tmp/unisense-undo', ignore_errors=True)
-    MANAGE = [('wifi', {}), ('guest', {'on': True}), ('wifi_set', {'rev': 'x', 'ops': []}), ('wifi_keep', {'token': '0' * 16}), ('wifi_undo', {'token': '0' * 16}),
+    MANAGE = [('wifi', {}), ('guest', {'on': True}), ('home', {'on': True}), ('wifi_set', {'rev': 'x', 'ops': []}), ('wifi_keep', {'token': '0' * 16}), ('wifi_undo', {'token': '0' * 16}),
               ('wifi_key', {'id': 'default_radio0'}), ('block', {'macs': [], 'secs': 60}), ('kick', {'mac': 'aa:bb:cc:00:00:01'}), ('reboot', {}), ('tool', {'what': 'log'})]
     d = local('pair')
     sid = sign_in(decode(d['code'])['k'])
-    check('a plain code: status, no managing', d['manage'] is False and mine('status')[1]['manage'] is False and mine('status')[1]['api'] == 4 and local('info')['manage'] is False)
+    check('a plain code: status, no managing', d['manage'] is False and mine('status')[1]['manage'] is False and mine('status')[1]['api'] == 5 and local('info')['manage'] is False)
     ok = [m for m, a in MANAGE if mine(m, a)[0] == 0]
     check('without the permission rpcd refuses every managing call', not ok, ok)
     check('and Wi-Fi details from iwinfo', rpc(sid, 'iwinfo', 'scan', {'device': 'radio0'})[0] != 0)
@@ -440,7 +440,7 @@ def managing():
           n['default_radio2']['ssid'] == 'Café 6E <b>' and n['default_radio0']['lan'] == 'lan' and n['default_radio0']['has_key'] is True, n)
     check('one with RADIUS is not simple; a client link is only counted', n['office']['simple'] is False and n['office']['security'] == 'other' and 'uplink' not in n and w['others'] == 1, n)
     check('the networks to put it on, never wan', w['lans'] == ['lan', 'guest'], w['lans'])
-    check('WPA3 is there', w['features'] == {'sae': True, 'owe': True, 'guest': ROOT} and w['pending'] is None and w['undone'] is None, w)
+    check('WPA3 is there', w['features'] == {'sae': True, 'owe': True, 'guest': ROOT, 'home': ROOT} and w['pending'] is None and w['undone'] is None, w)
     check('no password in the settings', PSK not in json.dumps(w))
     check('one password, when asked for it', mine('wifi_key', {'id': 'default_radio0'})[1].get('key') == PSK)
     check('not for RADIUS, a client link or something else', [mine('wifi_key', {'id': i})[1].get('error') for i in ('office', 'uplink', 'radio0', '', '../x')] == ['special'] + ['gone'] * 4)
@@ -939,6 +939,266 @@ def guests():
     subprocess.check_call(['umount', '-l', shell])
 
 
+# what a device says on the network: "send" goes out from a port and prints the answers; "echo" answers whatever comes, from another port when asked to
+UDP = r"""
+import socket, struct, sys, time
+what, bind, port = sys.argv[1], sys.argv[2], int(sys.argv[3])
+s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(bind))
+if what == 'send':                 # to, port, how long to listen
+    s.bind(('', port)); s.sendto(b'who is there', (sys.argv[4], int(sys.argv[5]))); s.settimeout(float(sys.argv[6]))
+    try:
+        while True: print(*s.recvfrom(600))
+    except socket.timeout: pass
+else:                              # its name, a group to join, the port it answers from
+    s.bind(('', port))
+    if sys.argv[5] != '-': s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton(sys.argv[5]) + socket.inet_aton(bind))
+    r = s
+    if int(sys.argv[6]):
+        r = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); r.bind((bind, int(sys.argv[6])))
+    while True:
+        d, a = s.recvfrom(600); r.sendto(sys.argv[4].encode(), a)
+"""
+# one ARP message: from, its MAC in the frame, the address and MAC it claims
+ARP = r"""
+import socket, struct, sys
+s = socket.socket(socket.AF_PACKET, socket.SOCK_RAW, 0x0806); s.bind(('eth0', 0))
+mac = lambda m: bytes.fromhex(m.replace(':', ''))
+for _ in range(3):
+    s.send(b'\xff' * 6 + mac(sys.argv[1]) + b'\x08\x06' + struct.pack('!HHBBH', 1, 0x800, 6, 4, 1) + mac(sys.argv[3]) + socket.inet_aton(sys.argv[2]) + bytes(6) + socket.inet_aton(sys.argv[2]))
+"""
+
+
+def smart_home():
+    """the smart-home Wi-Fi with real packets: a plug and a camera on its two interfaces, and on the cable the
+    firewall, a phone (chosen), a computer (not chosen) and a server that answers names"""
+    mine = lambda method, args=None: rpc(sid, 'unisense.ap', method, args)[1]
+    ap = lambda *c: subprocess.run(c, env=ENV, capture_output=True, text=True)
+    shell = os.path.realpath('/bin/sh')
+    subprocess.check_call(['mount', '--bind', '/usr/bin/busybox', shell])
+    for ns in list(NS):                                  # an earlier test's machines
+        NS.pop(ns).kill()
+    time.sleep(0.5)
+    subprocess.call(['ip', 'neigh', 'flush', 'nud', 'all', 'dev', 'br-lan'])
+    MAC = {'gate': '02:dd:00:00:00:01', 'phone': '02:dd:00:00:00:21', 'desk': '02:dd:00:00:00:22', 'names': '02:dd:00:00:00:53', 'plug': '02:ee:00:00:00:31', 'cam': '02:ee:00:00:00:32'}
+    for ns, addr in (('gate', '192.168.1.1/24'), ('phone', '192.168.1.21/24'), ('desk', '192.168.1.22/24'), ('names', '192.168.1.53/24')):
+        host(ns, 'p-' + ns, addr, 'br-lan', MAC[ns])
+    inside('gate', 'ip', 'addr', 'add', '203.0.113.9/32', 'dev', 'lo')
+    inside('gate', 'ip', 'addr', 'add', '192.168.77.1/24', 'dev', 'lo')       # another network behind the firewall
+    subprocess.call(['ip', 'route', 'del', 'default'])
+    subprocess.check_call(['ip', 'route', 'add', 'default', 'via', '192.168.1.1'])
+    tail = lambda ns, *cmd: procs.append(subprocess.Popen(['nsenter', '--net=/proc/%d/ns/net' % NS[ns].pid, *cmd]))
+    for ns, addr, port, who in (('gate', '203.0.113.9', 80, 'internet'), ('gate', '192.168.1.1', 443, 'firewall'), ('phone', '0.0.0.0', 80, 'phone'), ('desk', '0.0.0.0', 80, 'desk')):
+        tail(ns, sys.executable, '-c', SERVE % who, addr, str(port))
+    here = subprocess.Popen([sys.executable, '-c', SERVE % 'router', '0.0.0.0', '8081'])
+    procs.append(here)
+    tail('names', 'dnsmasq', '--keep-in-foreground', '--conf-file=/dev/null', '--no-resolv', '--no-hosts', '--user=root', '--pid-file=', '--address=/shop.example/203.0.113.9')
+    get = lambda ns, url, secs=2: (lambda r: r.stdout if r.returncode == 0 else '')(inside(ns, 'curl', '-gsS', '-m', str(secs), url, secs=secs + 3))
+    ping = lambda ns, to: inside(ns, 'busybox', 'ping', '-c', '2', '-W', '1', to, secs=6).returncode == 0
+    udp = lambda ns, addr, port, to, dport, secs=1.5: inside(ns, sys.executable, '-c', UDP, 'send', addr, str(port), to, str(dport), str(secs)).stdout
+
+    sid = sign_in(decode(local('pair', {'manage': True})['code'])['k'])
+    d = mine('wifi')
+    check('smart-home Wi-Fi possible here, none yet', d['features'].get('home') is True and mine('status').get('home') is None, d['features'])
+    add = lambda radio, **kw: dict({'op': 'add', 'radio': radio, 'ssid': 'Things', 'security': 'wpa2', 'key': PSK, 'home': True}, **kw)
+    check('none before its rules stand', mine('wifi_set', {'rev': d['rev'], 'ops': [add('radio0')]}).get('error') == 'home')
+    bad = [(mine('home', a) or {'error': 'bad'}).get('error') for a in ({'on': True, 'macs': ['$(reboot)']}, {'on': True, 'macs': ['aa:bb:cc:00:00:01\nx']}, {'on': True, 'macs': ['ff:ff:ff:ff:ff:ff']}, {'on': True, 'who': 'x; id'},
+           {'on': True, 'macs': 'aa:bb:cc:00:00:01'}, {'on': True, 'macs': ['aa:bb:cc:00:00:01'] * 65}, {'inet': True}, {'on': 1})]
+    check('nonsense is refused', all(b == 'bad' for b in bad), bad)
+    other = {f: open(T + '/config/' + f).read() for f in ('wireless', 'network', 'uhttpd', 'rpcd')}
+    forget()
+    check('make it', mine('home', {'on': True, 'inet': True, 'who': 'some', 'macs': [MAC['phone'].upper()]}).get('ok') is True)
+    ok = wait(lambda: (mine('status').get('home') or {}).get('ok'), 10)
+    h = mine('status')['home']
+    check('its rules stand', ok and h == {'ok': True, 'error': '', 'inet': True, 'who': 'some', 'macs': [MAC['phone']]}, (h, open(T + '/log').read()[-600:]))
+    check('nothing else of the settings was changed', all(open(T + '/config/' + f).read() == x for f, x in other.items()))
+    check('it starts with this router, also after a firmware upgrade', os.path.exists('/etc/rc.d/S19unisense-guest'))
+    d = mine('wifi')
+    r = mine('wifi_set', {'rev': d['rev'], 'ops': [add('radio0'), add('radio1')]})
+    check('then its Wi-Fi, on both bands', r.get('ok') is True, r)
+    text = conf()
+    check('in the home network, on interfaces with its name', "option ifname 'ushome0'" in text and "option ifname 'ushome1'" in text and text.count("option network 'lan'") >= 2 and 'bridge_isolate' not in text, text[-700:])
+    mine('wifi_keep', {'token': r['token']})
+    d = mine('wifi')
+    nets = [n for n in d['nets'] if n['home']]
+    check('listed as smart-home networks', len(nets) == 2 and all(n['simple'] and not n['guest'] for n in nets), d['nets'])
+    check('one can not be moved to another network', mine('wifi_set', {'rev': d['rev'], 'ops': [{'op': 'net', 'id': nets[0]['id'], 'lan': 'lan'}]}).get('error') == 'lan')
+    check('its rules stay while a Wi-Fi uses them', mine('home', {'on': False}).get('error') == 'in-use')
+    wait(lambda: len([x for x in mine('status')['radios'] if x['home']]) == 2)
+    check('status tells which networks are for the smart home', sorted(x['dev'] for x in mine('status')['radios'] if x['home']) == ['ushome0', 'ushome1'], mine('status')['radios'])
+
+    host('plug', 'ushome0', '192.168.1.31/24', 'br-lan', MAC['plug'])
+    host('cam', 'ushome1', '192.168.1.32/24', 'br-lan', MAC['cam'])
+    for ns in ('plug', 'cam', 'phone', 'desk'):
+        inside(ns, 'ip', 'route', 'add', 'default', 'via', '192.168.1.1')
+    for ns, who in (('plug', 'plug'), ('cam', 'camera')):
+        tail(ns, sys.executable, '-c', SERVE % who, '0.0.0.0', '80')
+    tail('plug', sys.executable, '-c', UDP, 'echo', '192.168.1.31', '9999', 'plug here', '-', '0')                    # answers from the port it was asked at
+    tail('cam', sys.executable, '-c', UDP, 'echo', '192.168.1.32', '1900', 'camera here', '239.255.255.250', '49152')     # from another one, as for UPnP
+    tail('phone', sys.executable, '-c', UDP, 'echo', '192.168.1.21', '5000', 'phone here', '-', '0')
+    wait(lambda: get('phone', 'http://192.168.1.31/') and get('plug', 'http://203.0.113.9/'), 10)
+
+    def apart(note):
+        check('a smart device reaches the Internet, with its own address' + note, get('plug', 'http://203.0.113.9/') == 'internet from 192.168.1.31', ap('nft', 'list', 'table', 'bridge', 'unisense_home').stdout[-2500:])
+        got = {u: get('plug', u, 1) for u in ('http://192.168.1.22/', 'http://192.168.1.21/', 'http://192.168.1.1:443/', 'http://192.168.1.2:8081/')}
+        check('…and can open nothing at home: no computer, no phone, not the firewall, not this router' + note, not any(got.values()), got)
+        check('…nor ask a phone something over UDP, nor ping a computer or this router' + note, not udp('plug', '192.168.1.31', 4000, '192.168.1.21', 5000, 1) and not ping('plug', '192.168.1.22') and not ping('plug', '192.168.1.2'))
+        check('…smart devices reach each other' + note, get('plug', 'http://192.168.1.32/') == 'camera from 192.168.1.31')
+        check('the chosen phone uses both' + note, get('phone', 'http://192.168.1.31/') == 'plug from 192.168.1.21' and get('phone', 'http://192.168.1.32/') == 'camera from 192.168.1.21' and ping('phone', '192.168.1.31'))
+        check('…asks one over UDP' + note, 'plug here' in udp('phone', '192.168.1.21', 4001, '192.168.1.31', 9999))
+        check('…and finds them: by broadcast, and where the answer comes from another port' + note, 'plug here' in udp('phone', '192.168.1.21', 4002, '255.255.255.255', 9999) and 'camera here' in udp('phone', '192.168.1.21', 4003, '239.255.255.250', 1900))
+
+    apart('')
+    check('a computer that was not chosen does not reach them', not get('desk', 'http://192.168.1.31/', 1) and not udp('desk', '192.168.1.22', 4004, '192.168.1.31', 9999, 1) and not udp('desk', '192.168.1.22', 4005, '255.255.255.255', 9999, 1))
+    check('the firewall and what is behind it does', 'plug' in inside('gate', 'curl', '-sS', '-m', '2', '--interface', '192.168.1.1', 'http://192.168.1.31/').stdout)
+    check('names: whichever server at home answers them', '203.0.113.9' in inside('plug', 'busybox', 'nslookup', 'shop.example', '192.168.1.53', secs=8).stdout)
+    r = inside('phone', sys.executable, '-c', "import socket,time\ns=socket.create_connection(('192.168.1.31',80),3)\ntime.sleep(4)\ns.sendall(b'GET / HTTP/1.0\\r\\n\\r\\n')\nprint(s.recv(20))", secs=12)
+    for ns, to in (('plug', '192.168.1.21'), ('phone', '192.168.1.31')):
+        inside(ns, 'ip', 'neigh', 'flush', 'all')
+    check('a connection that was quiet goes on, and so does one whose addresses were forgotten', b'HTTP' in r.stdout.encode() and get('phone', 'http://192.168.1.31/') and get('plug', 'http://203.0.113.9/'), r)
+    listen = "import socket\ns=socket.socket(socket.AF_INET,socket.SOCK_DGRAM); s.setsockopt(1,2,1); s.bind(('',5353)); s.setsockopt(0,35,socket.inet_aton('224.0.0.251')+socket.inet_aton('192.168.1.22')); s.settimeout(4); print(s.recvfrom(99))"
+    p = subprocess.Popen(['nsenter', '--net=/proc/%d/ns/net' % NS['desk'].pid, sys.executable, '-c', listen], stdout=subprocess.PIPE, text=True)
+    time.sleep(0.7)
+    udp('plug', '192.168.1.31', 5353, '224.0.0.251', 5353, 0.3)
+    check('a TV can say that it is there (mDNS)', 'who is there' in p.communicate(timeout=8)[0])
+
+    print('  what a hacked one might try')
+    neigh = lambda ns, ip: inside(ns, 'ip', 'neigh', 'show', ip).stdout
+    get('desk', 'http://203.0.113.9/'), get('desk', 'http://192.168.1.21/'), get('phone', 'http://203.0.113.9/')
+    for claim in ('192.168.1.1', '192.168.1.21', '192.168.1.2'):
+        inside('plug', sys.executable, '-c', ARP, MAC['plug'], claim, MAC['plug'])
+    time.sleep(0.5)
+    check('it can not say that it is the firewall, a phone or this router', MAC['plug'] not in neigh('desk', '192.168.1.1') + neigh('desk', '192.168.1.21') + ap('ip', 'neigh', 'show', '192.168.1.1').stdout,
+          (neigh('desk', '192.168.1.1'), neigh('desk', '192.168.1.21')))
+    inside('plug', 'ip', 'addr', 'add', '192.168.1.99/24', 'dev', 'eth0')
+    got = [inside('plug', 'curl', '-sS', '-m', '1', '--interface', '192.168.1.99', u).stdout for u in ('http://192.168.1.22/', 'http://192.168.1.2:8081/')]
+    inside('plug', 'ip', 'addr', 'del', '192.168.1.99/24', 'dev', 'eth0')
+    check('another address does not help it', not any(got), got)
+    spoof = "import socket; s=socket.socket(socket.AF_PACKET,socket.SOCK_RAW); s.bind(('eth0',0)); [s.send(bytes.fromhex('020000000009')+bytes.fromhex('%s')+b'\\x08\\x00'+bytes(60)) for _ in range(3)]" % MAC['gate'].replace(':', '')
+    inside('plug', sys.executable, '-c', spoof)
+    where = [line for line in ap('bridge', 'fdb', 'show', 'br', 'br-lan').stdout.splitlines() if line.startswith(MAC['gate']) and 'permanent' not in line]
+    check('nor the firewall\'s MAC', where and 'dev p-gate' in where[0], where)
+    script = T + '/dhcp-home'
+    with open(script, 'w') as f:
+        f.write('#!/bin/sh\n[ "$1" = bound ] && echo "got $ip" >&2\n')
+    os.chmod(script, 0o755)
+    server = lambda ns, ip: subprocess.Popen(['nsenter', '--net=/proc/%d/ns/net' % NS[ns].pid, 'dnsmasq', '--keep-in-foreground', '--conf-file=/dev/null', '--port=0', '--user=root', '--pid-file=', '--dhcp-range=%s,%s,1h' % (ip, ip),
+                                              '--dhcp-leasefile=' + T + '/l-' + ns, '--no-ping', '--log-facility=/dev/null'])
+    ask = lambda ns: inside(ns, 'busybox', 'udhcpc', '-i', 'eth0', '-n', '-q', '-t', '3', '-T', '1', '-s', script, secs=12).stderr
+    p = server('plug', '192.168.1.200')
+    time.sleep(0.7)
+    x = ask('desk')
+    p.kill()
+    check('it can not hand out addresses', 'got' not in x, x)
+    p = server('gate', '192.168.1.201')
+    time.sleep(0.7)
+    x = ask('plug')
+    p.kill()
+    check('it gets its own from the firewall', 'got 192.168.1.201' in x, x)
+    if os.path.exists('/proc/net/if_inet6'):
+        check('nothing over IPv6', not get('plug', 'http://[fe80::dd:ff:fe00:22%25eth0]/', 1))
+
+    print('  everything else in this house')
+    rules = ap('nft', 'list', 'table', 'bridge', 'unisense_home').stdout
+    base = [c for c in rules.split('chain ')[1:] if 'type filter hook' in c]
+    first = [[line.strip() for line in c.splitlines()[2:]][0] for c in base]
+    check('nothing is dropped by default, and the rules are about its interfaces only', len(base) == 3 and all('policy accept' in c for c in base) and
+          first == ['iifname "ushome*" counter packets' + first[0].split('packets')[1], 'iifname != "ushome*" accept', 'iifname != "ushome*" oifname != "ushome*" accept'] and '"ushome*" ether saddr @gate drop' in base[0], first)
+    check('no connection tracking for the bridge', ' ct ' not in rules and 'conntrack' not in ap('nft', 'list', 'hooks', 'bridge').stdout)
+    ap('nft', 'insert', 'rule', 'bridge', 'unisense_home', 'home_in', 'counter')
+    ap('nft', 'insert', 'rule', 'bridge', 'unisense_home', 'home_out', 'counter')
+    n = lambda: sum(int(line.split()[2]) for c in ('home_in', 'home_out') for line in ap('nft', 'list', 'chain', 'bridge', 'unisense_home', c).stdout.splitlines() if 'counter packets' in line)
+    before = n()
+    big = get('desk', 'http://203.0.113.9/big', 10)
+    check('a download at home (or a game) never gets to these rules', len(big) == 3000000 and n() - before < 12, (len(big), before, n()))
+
+    print('  changes, and what happens without the rules')
+    mine('home', {'on': True, 'inet': False, 'who': 'all'})
+    wait(lambda: (mine('status')['home'] or {}).get('inet') is False and get('desk', 'http://192.168.1.31/', 1), 8)
+    h = mine('status')['home']
+    check('no Internet for them, and everybody at home may use them; the list is kept', h['ok'] and h['who'] == 'all' and h['macs'] == [MAC['phone']] and not get('plug', 'http://203.0.113.9/', 1) and get('desk', 'http://192.168.1.31/') and
+          get('phone', 'http://192.168.1.31/') and not get('plug', 'http://192.168.1.22/', 1), h)
+    mine('home', {'on': True, 'inet': True, 'who': 'some', 'macs': [MAC['phone']]})
+    check('and back', wait(lambda: get('plug', 'http://203.0.113.9/', 1) and not get('desk', 'http://192.168.1.31/', 1), 8))
+    ap('nft', 'flush', 'ruleset')                         # "firewall restart" does this
+    check('rules that were thrown away are back in a moment', wait(lambda: mine('status')['home']['ok'], 6))
+    apart(', after that')
+    # its firewall got another address: the rules follow
+    was = open(T + '/guest/home.at').read()
+    ap('ip', 'route', 'replace', 'default', 'via', '192.168.1.53')
+    check('another firewall: the rules follow by themselves', wait(lambda: open(T + '/guest/home.at').read().startswith('192.168.1.53 ') and 'ip daddr 192.168.1.53 udp dport 123' in ap('nft', 'list', 'table', 'bridge', 'unisense_home').stdout, 6), was)
+    ap('ip', 'route', 'replace', 'default', 'via', '192.168.1.1')
+    wait(lambda: open(T + '/guest/home.at').read().startswith('192.168.1.1 '), 6)
+    # rules that can not be loaded
+    with open(T + '/no-nft', 'w') as f:
+        f.write('#!/bin/sh\nexit 1\n')
+    os.chmod(T + '/no-nft', 0o755)
+    forget()
+    real = os.path.realpath(shutil.which('nft'))
+    ap('nft', 'flush', 'ruleset')
+    subprocess.check_call(['mount', '--bind', T + '/no-nft', real])
+    off = wait(lambda: conf().count("option disabled '1'") >= 2 + other['wireless'].count("option disabled '1'") and 'wifi reload' in calls(), 15)
+    check('without rules it goes off the air, and stays off', off and not int(open('/sys/class/net/ushome0/flags').read(), 16) & 1, (conf()[-500:], calls(), open('/sys/class/net/ushome0/flags').read()))
+    h = mine('status')['home']
+    check('status says why', h and h['ok'] is False and h['error'] == 'rules', h)
+    d = mine('wifi')
+    x = mine('wifi_set', {'rev': d['rev'], 'ops': [{'op': 'net', 'id': n_['id'], 'on': True} for n_ in d['nets'] if n_['home']]})
+    check('and it can not be switched on like that', x.get('error') == 'home', x)
+    subprocess.check_call(['umount', '-l', real])
+    mine('home', {'on': True})
+    check('asked for again, the rules are back, with the settings they had', wait(lambda: mine('status')['home']['ok'], 10) and mine('status')['home']['macs'] == [MAC['phone']], mine('status')['home'])
+    d = mine('wifi')
+    x = mine('wifi_set', {'rev': d['rev'], 'ops': [{'op': 'net', 'id': n_['id'], 'on': True} for n_ in d['nets'] if n_['home']]})
+    check('then it can be', x.get('ok') is True, x)
+    mine('wifi_keep', {'token': x.get('token', '')})
+    for dev in ('ushome0', 'ushome1'):
+        ap('ip', 'link', 'set', dev, 'up')
+
+    # something that takes packets past the bridge: its interfaces count them, the rules see none
+    forget()
+    ap('nft', 'flush', 'chain', 'bridge', 'unisense_home', 'seen')
+    ap('nft', 'add', 'rule', 'bridge', 'unisense_home', 'seen', 'accept')
+    ap('nft', 'add', 'rule', 'bridge', 'unisense_home', 'seen', 'iifname', '"ushome*"', 'counter')
+    inside('plug', sys.executable, '-c', "import socket\ns=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)\nfor i in range(400): s.sendto(b'x',('203.0.113.9',9))")
+    check('packets that go past the rules: off the air as well', wait(lambda: mine('status')['home']['error'] == 'bypass' and 'wifi reload' in calls(), 10), (mine('status')['home'], ap('nft', 'list', 'chain', 'bridge', 'unisense_home', 'seen').stdout, calls()))
+
+    print('  taking it away')
+    d = mine('wifi')
+    r = mine('wifi_set', {'rev': d['rev'], 'ops': [{'op': 'del', 'id': n_['id']} for n_ in d['nets'] if n_['home']]})
+    mine('wifi_keep', {'token': r['token']})
+    check('deleted by hand, or undone: its rules go by themselves', wait(lambda: mine('status').get('home') is None and 'unisense_home' not in ap('nft', 'list', 'tables').stdout, 15), (mine('status').get('home'), ap('nft', 'list', 'tables').stdout))
+    mine('home', {'on': True})
+    wait(lambda: (mine('status').get('home') or {}).get('ok'), 8)
+    d = mine('wifi')
+    own = [n_ for n_ in d['nets'] if n_['id'] == 'default_radio0'][0]
+    r = mine('wifi_set', {'rev': d['rev'], 'ops': [{'op': 'net', 'id': own['id'], 'home': True}]})
+    mine('wifi_keep', {'token': r.get('token', '')})
+    text = conf()
+    now = [n_ for n_ in mine('wifi')['nets'] if n_['id'] == own['id']][0]
+    check('a Wi-Fi that is there already can become one, name and password stay', r.get('ok') is True and now == dict(own, home=True) and "option ifname 'ushome0'" in text and mine('wifi_key', {'id': own['id']})['key'] == PSK, (r, now))
+    r = mine('wifi_set', {'rev': mine('wifi')['rev'], 'ops': [{'op': 'net', 'id': own['id'], 'home': False}]})
+    mine('wifi_keep', {'token': r.get('token', '')})
+    check('and an ordinary one again', [n_ for n_ in mine('wifi')['nets'] if n_['id'] == own['id']] == [own] and 'ushome' not in conf(), r)
+    wait(lambda: mine('status').get('home') is None, 12)
+    mine('home', {'on': True})
+    wait(lambda: (mine('status').get('home') or {}).get('ok'), 8)
+    d = mine('wifi')
+    r = mine('wifi_set', {'rev': d['rev'], 'ops': [add('radio0')]})
+    mine('wifi_keep', {'token': r.get('token', '')})
+    was = conf().count('config wifi-iface')
+    ap('/etc/init.d/unisense-guest', 'purge')
+    check('when UniWRT is removed it goes too, and only that', r.get('ok') is True and 'ushome' not in conf() and conf().count('config wifi-iface') == was - 1 and 'unisense_home' not in ap('nft', 'list', 'tables').stdout, conf()[-400:])
+    time.sleep(1.2)
+    check('and nothing keeps running', subprocess.run(['pgrep', '-f', 'unisense-guest watch'], capture_output=True).returncode != 0)
+    check('no password in an answer or a process list', not any(PSK in x for x in REPLIES if '"key"' not in x) and PSK not in subprocess.run(['ps', 'axww'], capture_output=True, text=True).stdout)
+    here.kill()
+    local('unpair')
+    subprocess.check_call(['ip', 'route', 'del', 'default'])
+    subprocess.check_call(['umount', '-l', shell])
+
+
 def with_unisense(src):
     """UniSense's side for real: its config.xml, its client, the code exactly as the router shows it"""
     tool = os.path.join(src, 'misc/theme-unisense/src/opnsense/scripts/unisense/accesspoints.py')
@@ -1093,8 +1353,13 @@ def managed_by_unisense(src):
 def main():
     print('OpenWrt %s' % open(PREFIX + '/release').read().strip() if os.path.exists(PREFIX + '/release') else PREFIX)
     setup()
+    if os.environ.get('ONLY') == 'home':
+        smart_home()
+        print('%d passed, %d failed' % (npass, len(fails)))
+        return
     if os.environ.get('ONLY') == 'guests':
         guests()
+        smart_home()
         print('%d passed, %d failed' % (npass, len(fails)))
         return
     # ---- before connecting
@@ -1192,6 +1457,7 @@ def main():
     # ---- a guest network, with real packets
     if ROOT:
         guests()
+        smart_home()
 
     # ---- when something is missing
     good = open(T + '/uhttpd').read()

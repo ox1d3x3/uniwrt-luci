@@ -18,6 +18,6 @@ awk -v plugin="$D/ucode/unisense-ap" -v acl="$D/acl.d/unisense-ap.json" -v guest
 	$0 == "@GUEST@" { put(guest); next }
 	$0 == "@CHAIN@" { put(chain); next }
 	{ print }' scripts/unisense-connect.in.sh > "${1:?usage: $0 <out>}"
-grep -q "'unisense.ap': {" "$1" && grep -q '"unisense-ap": {' "$1" && grep -q 'table inet unisense_guest' "$1" && ! grep -qE '^@[A-Z]+@$' "$1" || { echo "error: $1 is incomplete" >&2; exit 1; }
+grep -q "'unisense.ap': {" "$1" && grep -q '"unisense-ap": {' "$1" && grep -q 'table inet unisense_guest' "$1" && grep -q 'table bridge unisense_home' "$1" && ! grep -qE '^@[A-Z]+@$' "$1" || { echo "error: $1 is incomplete" >&2; exit 1; }
 sh -n "$1"
 echo "Built $(basename "$1"), $(wc -c < "$1" | tr -d ' ') bytes"

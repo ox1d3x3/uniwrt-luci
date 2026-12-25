@@ -101,6 +101,13 @@ function unisense(d) {
 		if (length(d.guest.error)) look('Guest Wi-Fi: %s', why[d.guest.error] ?? word(d.guest.error));
 		if (!boot) look('Guest Wi-Fi: its rules do not load when this router starts. Install UniWRT again to put that right');
 	} else say('guest network: none');
+	if (d.home) {
+		say('smart-home network: %s, Internet: %s, used by: %s, starts with this router: %s', length(d.home.error) ? 'NOT RIGHT (' + word(d.home.error) + ')' : 'ok', d.home.inet ? 'yes' : 'no',
+			d.home.who == 'some' ? some(length(d.home.macs), 'chosen device', 'chosen devices') : 'everybody at home', boot ? 'yes' : 'NO');
+		let why = { rules: 'its rules could not be loaded', bridger: 'the package bridger takes packets past its rules', bypass: 'something takes its packets past its rules' };
+		if (length(d.home.error)) look('Smart-home Wi-Fi: %s, so it is kept switched off', why[d.home.error] ?? word(d.home.error));
+		if (!boot) look('Smart-home Wi-Fi: its rules do not load when this router starts. Install UniWRT again to put that right');
+	} else say('smart-home network: none');
 
 	if (length(d.calls)) {
 		say(''); say('[unisense requests]  since %d min: count, average, slowest, refused', int((time() - d.since) / 60));

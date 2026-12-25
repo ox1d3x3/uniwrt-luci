@@ -44,7 +44,7 @@ if [ "${1:-}" = "--remove" ]; then
 	if [ -f "$R$KEEP" ]; then
 		rm -f "$R$KEEP"
 		if [ ! -f "$R$UNIWRT" ]; then
-			# a guest Wi-Fi made by UniSense goes too: without its rules it must not stay
+			# a guest or smart-home Wi-Fi made by UniSense goes too: without its rules it must not stay
 			if [ -x "$R$GUEST" ]; then "$R$GUEST" purge >/dev/null 2>&1; "$R$GUEST" disable >/dev/null 2>&1; fi
 			rm -f "$R$PLUGIN" "$R$ACL" "$R$GUEST" "$R$CHAINS/input/unisense-guest.nft" "$R$CHAINS/forward/unisense-guest.nft"
 			reload "" || true
@@ -76,6 +76,7 @@ UNISENSE_GUEST
 @CHAIN@
 UNISENSE_CHAIN
 	"$R$GUEST" enable >/dev/null 2>&1 || true
+	"$R$GUEST" start >/dev/null 2>&1 || true
 	# kept across firmware upgrades with "Keep settings"
 	printf '%s\n' "$PLUGIN" "$ACL" "$GUEST" "/etc/rc.d/S19unisense-guest" "/etc/rc.d/K91unisense-guest" "$CHAINS/input/unisense-guest.nft" "$CHAINS/forward/unisense-guest.nft" "$KEEP" > "$R$KEEP"
 	reload unisense.ap || die "the helper did not start. Look at: logread | grep rpcd"

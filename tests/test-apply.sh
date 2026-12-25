@@ -274,6 +274,7 @@ check "switch to standalone succeeds" run --file "$ARCHIVE"
 check "package was removed" grep -q "apk del luci-theme-uniwrt" "$UNIWRT_ROOT/apk.log"
 check "settings carried over" grep -q "mode 'dark'" "$UNIWRT_ROOT/etc/config/uniwrt"
 check "all theme files back in place" all_present
+check "it keeps starting with the router" [ -x "$UNIWRT_ROOT/etc/init.d/unisense-guest" ]
 check "a guest Wi-Fi stays, with its script" bash -c "[ '$(uciget network.usguest.ipaddr)' = 172.30.77.1 ] && [ -x '$UNIWRT_ROOT/etc/init.d/unisense-guest' ]"
 check "theme re-registered and still active" bash -c "[ '$(uciget luci.themes.UniWRT)' = /luci-static/uniwrt ] && [ '$(uciget luci.main.mediaurlbase)' = /luci-static/uniwrt ]"
 check "owut remove entry for the theme dropped" bash -c "! UNIWRT_ROOT='$UNIWRT_ROOT' '$BB/uci' -q get attendedsysupgrade.owut.remove | grep -q luci-theme-uniwrt"
