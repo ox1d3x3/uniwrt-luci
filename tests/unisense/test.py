@@ -401,10 +401,10 @@ def managing():
     # ---- the permission
     shutil.rmtree('/tmp/unisense-undo', ignore_errors=True)
     MANAGE = [('wifi', {}), ('guest', {'on': True}), ('home', {'on': True}), ('wifi_set', {'rev': 'x', 'ops': []}), ('wifi_keep', {'token': '0' * 16}), ('wifi_undo', {'token': '0' * 16}),
-              ('wifi_key', {'id': 'default_radio0'}), ('block', {'macs': [], 'secs': 60}), ('kick', {'mac': 'aa:bb:cc:00:00:01'}), ('reboot', {}), ('tool', {'what': 'log'}), ('backup', {}), ('update', {'what': 'status'})]
+              ('wifi_key', {'id': 'default_radio0'}), ('block', {'macs': [], 'secs': 60}), ('kick', {'mac': 'aa:bb:cc:00:00:01'}), ('roam', {'what': 'own'}), ('reboot', {}), ('tool', {'what': 'log'}), ('backup', {}), ('update', {'what': 'status'})]
     d = local('pair')
     sid = sign_in(decode(d['code'])['k'])
-    check('a plain code: status, no managing', d['manage'] is False and mine('status')[1]['manage'] is False and mine('status')[1]['api'] == 6 and local('info')['manage'] is False)
+    check('a plain code: status, no managing', d['manage'] is False and mine('status')[1]['manage'] is False and mine('status')[1]['api'] == 7 and local('info')['manage'] is False)
     ok = [m for m, a in MANAGE if mine(m, a)[0] == 0]
     check('without the permission rpcd refuses every managing call', not ok, ok)
     check('and Wi-Fi details from iwinfo', rpc(sid, 'iwinfo', 'scan', {'device': 'radio0'})[0] != 0)
@@ -622,6 +622,37 @@ def managing():
     check('nothing blocked: nothing is sent', calls() == [], calls())
     check('disconnected once, free to come back', mine('kick', {'mac': 'aa:bb:cc:00:00:09'})[1].get('ok') and calls() == ['del_client phy0-ap0 aa:bb:cc:00:00:09 ban=- reason=5'], calls())
     check('one that is not here', mine('kick', {'mac': 'aa:bb:cc:00:00:09'})[1].get('error') == 'gone')
+    # ---- helping devices to find the nearest of several access points
+    forget()
+    around = lambda n: local('test_around', obj='hostapd.' + n)
+    check('until it is asked for, nothing is switched on', not any(around('phy%d-ap0' % i)['on'] for i in range(3)))
+    own = {x[0]: x[1:] for x in mine('roam', {'what': 'own'})[1]['own']}
+    check('what others have to know of this one', sorted(own) == ['phy0-ap0', 'phy1-ap0', 'phy2-ap0'] and own['phy1-ap0'][2].startswith(own['phy1-ap0'][0].replace(':', '')) and
+          own['phy0-ap0'][3] is False and own['phy1-ap0'][3] is True, own)
+    far = lambda n: ['02:77:00:00:00:%02x' % n, '0277000000%02x' % n + '8f000000510b07']
+    d = mine('roam', {'what': 'set', 'lists': {'phy0-ap0': [far(1), far(2)], 'phy1-ap0': [far(3)], 'phy9-ap0': [far(1)]}})[1]
+    a = around('phy0-ap0')
+    check('the neighbours arrive, under the name of the network itself', d == {'v': 1, 'ok': True, 'n': 2, 'trans': 1} and [x[0] for x in a['list']] == ['02:77:00:00:00:01', '02:77:00:00:00:02'] and
+          all(x[1] == own['phy0-ap0'][1] for x in a['list']) and around('phy1-ap0')['trans'] is True and around('phy2-ap0')['list'] == [], (d, a))
+    mine('roam', {'what': 'set', 'lists': {'phy0-ap0': [far(2), far(1)], 'phy1-ap0': [far(3)]}})
+    check('the same again changes nothing', calls() == ['neighbours phy0-ap0 2', 'neighbours phy1-ap0 1'], calls())
+    good = far(1)
+    for name, lists in (('no list', 5), ('not one of lists', {'phy0-ap0': 'x'}), ('everyone', {'phy0-ap0': [['ff:ff:ff:ff:ff:ff', 'f' * 26]]}), ('a report about another', {'phy0-ap0': [[far(2)[0], good[1]]]}),
+                        ('not in hexadecimal', {'phy0-ap0': [[good[0], good[1][:-1] + 'g']]}), ('a line more', {'phy0-ap0': [[good[0], good[1] + '\n']]}), ('too short', {'phy0-ap0': [[good[0], good[1][:20]]]}),
+                        ('too long', {'phy0-ap0': [[good[0], good[1] * 12]]}), ('too many', {'phy0-ap0': [far(i) for i in range(33)]}), ('a good one before a bad one', {'phy0-ap0': [far(9)], 'phy1-ap0': [['x', 'y']]})):
+        d = mine('roam', {'what': 'set', 'lists': lists})
+        check('refused: ' + name, (d[1] or {}).get('ok') is not True and len(calls()) == 2, (d, calls()))
+    check('…and another question', mine('roam', {'what': 'push'})[1].get('error') == 'bad')
+    st = json.load(open(T + '/state.json'))
+    with open(T + '/state.new', 'w') as f:
+        json.dump(dict(st, steering='usteer'), f)
+    os.replace(T + '/state.new', T + '/state.json')
+    check('where usteer looks after it already: left to that', wait(lambda: mine('roam', {'what': 'own'})[1].get('error') == 'steered') and mine('roam', {'what': 'set', 'lists': {'phy0-ap0': []}})[1].get('error') == 'steered' and len(calls()) == 2)
+    with open(T + '/state.new', 'w') as f:
+        json.dump(st, f)
+    os.replace(T + '/state.new', T + '/state.json')
+    check('switched off: no neighbours any more', wait(lambda: mine('roam', {'what': 'own'})[1].get('ok')) and mine('roam', {'what': 'off'})[1].get('ok') and all(around('phy%d-ap0' % i)['list'] == [] for i in range(3)))
+    check('no device was told to move, disconnected or lost by any of it', not [x for x in calls() if 'PUSHED' in x or 'del_client' in x] and on() == ['09'] or on() == [], (calls(), on()))
     forget()
     check('restart, after the answer', mine('reboot')[1].get('ok') and calls() == [] and wait(lambda: calls() == ['reboot']), calls())
     # ---- the router itself
@@ -1446,6 +1477,21 @@ def managed_by_unisense(src):
     settings()
     ask('accesspoints.py', 'tick')
     check('UniSense: allowed again', [m for m in local('list_bans', obj='hostapd.' + phy0)['clients'] if m[-2:] != '77'] == [])
+    STATE['bss'] = json.load(open(T + '/state.json'))['bss']
+    for b in STATE['bss'].values():
+        b['status']['ssid'] = 'Home 2'                    # both bands
+    write_state()
+    time.sleep(0.5)
+    settings('', '<roam>1</roam>')
+    ask('accesspoints.py', 'tick')
+    near = {n: local('test_around', obj='hostapd.' + n) for n in json.load(open(T + '/state.json'))['bss']}
+    same = [n for n, x in near.items() if x['list']]
+    check('UniSense: roaming help: each band knows the other one with the same name', len(same) == 2 and all(near[n]['on'] and len(near[n]['list']) == 1 for n in same) and near[same[0]]['list'][0][0] != near[same[1]]['list'][0][0], (near, [b['status'] for b in json.load(open(T + '/state.json'))['bss'].values()]))
+    r = ask('wifi.py', 'status')['roam']
+    check('UniSense: and the page can show it', len(r) == 1 and list(r.values())[0]['error'] == '' and list(r.values())[0]['n'] == 0 and list(r.values())[0]['nets'] == len(near), r)
+    settings()
+    ask('accesspoints.py', 'tick')
+    check('UniSense: switched off again: the lists are empty', not any(local('test_around', obj='hostapd.' + n)['list'] for n in near))
     ev = [e[1] for e in ask('wifilog.py', 'log')['events']]
     check('UniSense: the history has it', ev.count('changed') == 2 and ev.count('undone') == 2, ev)
     check('UniSense: no password in a process list, in what it says or in what it keeps', not SEEN and not any(NEW in x or PSK in x for x in SAID) and

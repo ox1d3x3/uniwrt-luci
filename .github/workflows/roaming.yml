@@ -1,0 +1,52 @@
+name: Roaming on a real OpenWrt
+
+# hostapd's neighbour lists as UniSense's helper uses them, with a real device (wpa_supplicant) that asks for them.
+# The rest of the helper is tested in build.yml, with a made-up hostapd.
+on:
+  push:
+    branches: [main, 'lab/**']
+    paths: ['tests/roaming/**', '.github/workflows/roaming.yml', 'luci-theme-uniwrt/root/usr/share/rpcd/ucode/unisense-ap']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  roaming:
+    name: OpenWrt ${{ matrix.release }}, ${{ matrix.wpad }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { release: '25.12.4', wpad: 'wpad-openssl' }
+          - { release: '25.12.4', wpad: 'wpad-basic-mbedtls' }
+          - { release: '24.10.6', wpad: 'wpad-mbedtls' }
+    steps:
+      - uses: actions/checkout@v7
+      - name: Start OpenWrt
+        run: |
+          sudo apt-get update -q >/dev/null && sudo apt-get install -yq qemu-system-x86 >/dev/null
+          sudo chmod 666 /dev/kvm || true
+          curl -fsSL "https://downloads.openwrt.org/releases/${{ matrix.release }}/targets/x86/64/openwrt-${{ matrix.release }}-x86-64-generic-ext4-combined.img.gz" -o o.img.gz
+          gunzip o.img.gz || [ $? = 2 ]
+          qemu-system-x86_64 -enable-kvm -m 512 -smp 2 -display none -serial file:serial.log -daemonize -drive file=o.img,format=raw,if=virtio \
+            -netdev user,id=lan,net=192.168.1.0/24,dhcpstart=192.168.1.100,hostfwd=tcp:127.0.0.1:2222-192.168.1.1:22 -device virtio-net,netdev=lan \
+            -netdev user,id=wan -device virtio-net,netdev=wan
+          printf 'Host o\n HostName 127.0.0.1\n Port 2222\n User root\n StrictHostKeyChecking no\n UserKnownHostsFile /dev/null\n LogLevel ERROR\n ConnectTimeout 5\n ServerAliveInterval 5\n ServerAliveCountMax 4\n' > ssh.conf
+          for i in $(seq 40); do ssh -F ssh.conf o true 2>/dev/null && break; sleep 3; done
+          ssh -F ssh.conf o 'cat /etc/openwrt_release; for i in $(seq 20); do nslookup downloads.openwrt.org >/dev/null 2>&1 && break; sleep 2; done'
+      - name: Two access points and a device
+        run: |
+          scp -O -F ssh.conf tests/roaming/guest.sh luci-theme-uniwrt/root/usr/share/rpcd/ucode/unisense-ap o:/tmp/
+          ssh -F ssh.conf o "sh /tmp/guest.sh prepare ${{ matrix.wpad }} && cp /tmp/guest.sh /tmp/unisense-ap /root/ && sync && reboot"
+          sleep 15
+          for i in $(seq 40); do ssh -F ssh.conf o true 2>/dev/null && break; sleep 3; done
+          sleep 10
+          ssh -F ssh.conf o "sh /root/guest.sh"
+      - name: What it said
+        if: failure()
+        run: |
+          tail -30 serial.log
+          ssh -F ssh.conf o 'logread | tail -80; grep -i "rrm\|wnm\|EVENT" /tmp/sta.out | tail -40' || true

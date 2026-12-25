@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.9.0 — help for devices that move, with OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.53 can tell this access point about your others with the same Wi-Fi. A device that asks gets the list and decides by itself; none is moved. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.8.0 — old WPA networks, from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.52 shows which of this access point's networks still allow WPA and can change them to WPA2 or WPA3 with the password they have. It can also switch this router's lights off at night and restart it once a week, if you want that. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.7.0 — backups and updates from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.50 can fetch this access point's settings as one file and install a new UniWRT when you press the button. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.6.0 — smart-home Wi-Fi from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.49 can keep TVs, plugs and cameras on a Wi-Fi of their own: they answer your devices, but can't open anything on your computers, phones or firewall. No VLAN needed. [How it works](#with-an-opnsense-firewall-unisense).
@@ -335,6 +336,7 @@ With managing allowed, also these:
 | `unisense.ap block`, `kick` | Keep devices off the Wi-Fi, or make one connect again |
 | `unisense.ap reboot` | Restart the router |
 | `unisense.ap tool` | Restart only the Wi-Fi, blink or switch the lights, read the last 300 lines of the log |
+| `unisense.ap roam` | Write, in memory only: which other access points have the same networks (802.11k and v), for a device that asks. `own` returns what the others need to know of this one, `off` empties the list |
 | `unisense.ap backup` | Read: the settings in one file, with the Wi-Fi passwords but without this router's sign-ins and private keys |
 | `unisense.ap update` | Look for new versions, or start UniWRT's own updater |
 
