@@ -86,9 +86,28 @@ u.publish('iwinfo', {
 
 // hostapd compares addresses, not text; ff:ff:ff:ff:ff:ff is everyone
 let same = (a, b) => lc(a) == lc(b) || lc(b) == 'ff:ff:ff:ff:ff:ff';
+// its neighbour list; as in ubus.c, asking for it or setting it switches the answering on
+let around = {}, own = (name) => {
+	let s = W().bss[name]?.status, m = sprintf('02:11:22:33:%02x:%02x', s?.freq / 1000, s?.channel);
+	return [ m, s?.ssid, replace(m, /:/g, '') + sprintf('8f0000005101%02x', s?.channel) ];
+};
 function network(name) {   // a function: a loop's variable is shared by the closures made in it
 	bans[name] = {};
+	around[name] = { on: false, trans: false, list: [] };
+	let more = W().bss[name]?.status?.freq > 5000 ? { bss_transition_request: { args: { addr: '' }, call: (req) => { note('PUSHED ' + name); req.reply({}); } } } : {};
 	return u.publish('hostapd.' + name, {
+		...more,
+		rrm_nr_get_own: reply(() => { around[name].on = true; return { value: own(name) }; }),
+		rrm_nr_list: reply(() => { around[name].on = true; return { list: around[name].list }; }),
+		rrm_nr_set: { args: { list: [] }, call: (req) => {
+			around[name].on = true;
+			note('neighbours ' + name + ' ' + length(req.args.list));
+			// an empty name: that of this network
+			around[name].list = map(req.args.list, (x) => [ x[0], length(x[1]) ? x[1] : own(name)[1], x[2] ]);
+			req.reply({});
+		} },
+		bss_mgmt_enable: { args: { neighbor_report: false, beacon_report: false, link_measurement: false, bss_transition: false }, call: (req) => { around[name].trans = !!req.args.bss_transition; req.reply({}); } },
+		test_around: reply(() => around[name]),
 		get_status: reply(() => W().bss[name]?.status),
 		get_clients: reply(() => ({ freq: W().bss[name]?.status?.freq, clients: W().bss[name]?.clients ?? {} })),
 		list_bans: reply(() => ({ clients: filter(keys(bans[name]), (m) => bans[name][m] > time()) })),
@@ -107,9 +126,11 @@ function network(name) {   // a function: a loop's variable is shared by the clo
 		} }
 	});
 }
-let timer, sync = () => {
-	let want = {};
-	try { want = W().bss; } catch (e) { }
+let steering, timer, sync = () => {
+	let want = {}, s;
+	try { want = W().bss; s = W().steering; } catch (e) { }
+	if (s && !steering) steering = u.publish(s, { get_config: reply(() => ({})) });
+	else if (!s && steering) { steering.remove(); steering = null; }
 	for (let n in keys(objects)) if (!want[n]) { objects[n].remove(); delete objects[n]; }
 	for (let n in want) objects[n] ??= network(n);
 	timer.set(100);
