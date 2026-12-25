@@ -1107,12 +1107,14 @@ def smart_home():
     check('nothing is dropped by default, and the rules are about its interfaces only', len(base) == 3 and all('policy accept' in c for c in base) and
           first == ['iifname "ushome*" counter packets' + first[0].split('packets')[1], 'iifname != "ushome*" accept', 'iifname != "ushome*" oifname != "ushome*" accept'] and '"ushome*" ether saddr @gate drop' in base[0], first)
     check('no connection tracking for the bridge', ' ct ' not in rules and 'conntrack' not in ap('nft', 'list', 'hooks', 'bridge').stdout)
-    ap('nft', 'insert', 'rule', 'bridge', 'unisense_home', 'home_in', 'counter')
-    ap('nft', 'insert', 'rule', 'bridge', 'unisense_home', 'home_out', 'counter')
-    n = lambda: sum(int(line.split()[2]) for c in ('home_in', 'home_out') for line in ap('nft', 'list', 'chain', 'bridge', 'unisense_home', c).stdout.splitlines() if 'counter packets' in line)
+    ap('nft', 'insert', 'rule', 'bridge', 'unisense_home', 'home_in', 'ip', 'protocol', 'tcp', 'counter')
+    ap('nft', 'insert', 'rule', 'bridge', 'unisense_home', 'home_out', 'ip', 'protocol', 'tcp', 'counter')
+    n = lambda: sum(int(line.split('packets ')[1].split()[0]) for c in ('home_in', 'home_out') for line in ap('nft', 'list', 'chain', 'bridge', 'unisense_home', c).stdout.splitlines() if 'tcp counter packets' in line)
     before = n()
     big = get('desk', 'http://203.0.113.9/big', 10)
-    check('a download at home (or a game) never gets to these rules', len(big) == 3000000 and n() - before < 12, (len(big), before, n()))
+    check('a download at home (or a game) never gets to these rules', len(big) == 3000000 and n() == before, (len(big), before, n()))
+    get('phone', 'http://192.168.1.31/')
+    check('…while what goes to a smart device does', n() > before)
 
     print('  changes, and what happens without the rules')
     mine('home', {'on': True, 'inet': False, 'who': 'all'})
@@ -1164,6 +1166,10 @@ def smart_home():
     inside('plug', sys.executable, '-c', "import socket\ns=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)\nfor i in range(400): s.sendto(b'x',('203.0.113.9',9))")
     check('packets that go past the rules: off the air as well', wait(lambda: mine('status')['home']['error'] == 'bypass' and 'wifi reload' in calls(), 10), (mine('status')['home'], ap('nft', 'list', 'chain', 'bridge', 'unisense_home', 'seen').stdout, calls()))
 
+    if len(sys.argv) > 2 and os.path.exists(sys.argv[2] + '/misc/theme-unisense'):
+        home_by_unisense(sys.argv[2], mine, MAC)
+        sid = sign_in(decode(local('pair', {'manage': True})['code'])['k'])
+
     print('  taking it away')
     d = mine('wifi')
     r = mine('wifi_set', {'rev': d['rev'], 'ops': [{'op': 'del', 'id': n_['id']} for n_ in d['nets'] if n_['home']]})
@@ -1197,6 +1203,49 @@ def smart_home():
     local('unpair')
     subprocess.check_call(['ip', 'route', 'del', 'default'])
     subprocess.check_call(['umount', '-l', shell])
+
+
+def home_by_unisense(src, mine, MAC):
+    """the same through UniSense's own page job"""
+    lib = os.path.join(src, 'misc/theme-unisense/src/opnsense/scripts/unisense')
+    if 'def home_ready' not in open(lib + '/wifi.py').read():
+        print('  (this UniSense knows no smart-home Wi-Fi yet)')
+        return
+    uid, d = '11111111-2222-3333-4444-555555555555', T + '/fw3'
+    os.makedirs(d)
+    env = dict(os.environ, UNISENSE_AP_DIR=d + '/ap', UNISENSE_CONFIG_XML=d + '/config.xml', UNISENSE_DB=d, UNISENSE_PROFILES_DIR=d + '/profiles', UNISENSE_PROFILES_STATE=d + '/profiles/state.json',
+               UNISENSE_DNSMASQ_LEASES=d + '/leases', PYTHONDONTWRITEBYTECODE='1')
+    c = decode(local('pair', {'manage': True})['code'])
+    with open(d + '/config.xml', 'w') as f:
+        f.write('<opnsense><OPNsense><unisense><accesspoints><aps><ap uuid="%s"><name>AP</name><url>%s</url><secret>%s</secret><fingerprint>%s</fingerprint></ap></aps></accesspoints></unisense></OPNsense></opnsense>' % (uid, c['u'], c['k'], c['f']))
+
+    def ask(tool, *args):
+        r = subprocess.run([sys.executable, lib + '/' + tool, *args], env=env, capture_output=True, text=True, timeout=120)
+        return json.loads(r.stdout) if r.stdout.strip() else {'nothing': r.stderr[-800:]}
+
+    def page(ops, home=None):
+        f = '/tmp/unisense-wifi-Ab12Cd'
+        with open(os.open(f, os.O_WRONLY | os.O_CREAT, 0o600), 'w') as x:
+            json.dump({'aps': {uid: dict({'rev': ask('wifi.py', 'get')['aps'][uid]['rev'], 'ops': ops}, **({'home': home} if home else {}))}}, x)
+        a = ask('wifi.py', 'apply', f)
+        for _ in range(240):
+            if a.get('ok') is not True or a['job'] is None or a['job']['done']:
+                break
+            time.sleep(0.5)
+            a = ask('wifi.py', 'check')
+        return a['job']['aps'][uid] if a.get('ok') else a
+    nets = [n for n in ask('wifi.py', 'get')['aps'][uid]['nets'] if n['home']]
+    x = page([{'op': 'del', 'id': n['id']} for n in nets])
+    check('UniSense: deletes it, and its rules go', x['state'] == 'kept' and wait(lambda: local('diag').get('home') is None, 8), (x, local('diag').get('home')))
+    x = page([{'op': 'add', 'home': True, 'radio': 'radio0', 'ssid': 'Things', 'security': 'wpa2', 'key': PSK}], {'inet': False, 'who': 'some', 'macs': [MAC['phone']]})
+    h = local('diag')['home']
+    check('UniSense: makes it, for one phone and without Internet', x['state'] == 'kept' and h == {'ok': True, 'error': '', 'inet': False, 'who': 'some', 'macs': [MAC['phone']]}, (x, h))
+    x = page([], {'inet': True, 'who': 'all', 'macs': []})
+    h = local('diag')['home']
+    check('UniSense: changes who may use it', x['state'] == 'kept' and h['who'] == 'all' and h['macs'] == [] and h['inet'] is True, (x, h))
+    subprocess.run(['nft', 'delete', 'table', 'bridge', 'unisense_home'])
+    s = ask('accesspoints.py', 'test', uid)['aps'][0]
+    check('UniSense: sees it on the air', [r['ssid'] for r in s['radios'] if r['home']] == ['Things'], s['radios'])
 
 
 def with_unisense(src):
