@@ -106,7 +106,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: sdk-cache
-          key: sdk-1-${{ matrix.arch }}
+          key: sdk-2-${{ matrix.arch }}
 
       - name: Build the country database (DB-IP, CC BY 4.0)
         run: |

@@ -8,19 +8,21 @@ if [ -d /cache ]; then
     mkdir -p /cache/sdk /cache/dl "$HOME/shim"
     cat > "$HOME/shim/wget" <<'WGET'
 #!/bin/bash
-# setup.sh calls: wget -nv URL [-O FILE]
+# setup.sh calls: wget -nv HOST/PATH [-O FILE], with or without https://
 args=("$@"); url="" out=""
-while [ $# -gt 0 ]; do case "$1" in -O) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done
+while [ $# -gt 0 ]; do case "$1" in -O) out="$2"; shift ;; -*) ;; *) url="$1" ;; esac; shift; done
+case "$url" in http*) ;; *) url="https://$url" ;; esac
 out="${out:-${url##*/}}"; keep="/cache/sdk/${out##*/}"
 if [ ! -s "$keep" ]; then
-    # below 1 MB/s for 20 s: ask again, which usually gives another mirror
-    for try in 1 2 3 4; do
-        curl -fsSL --connect-timeout 20 --speed-limit 1000000 --speed-time 20 -o "$keep.part" "$url" && mv "$keep.part" "$keep" && break
+    # below 1 MB/s for 20 s: ask again and go on from there, maybe from another mirror
+    for try in 1 2 3 4 5 6; do
+        curl -fsSL -C - --connect-timeout 20 --speed-limit 1000000 --speed-time 20 -o "$keep.part" "$url" && mv "$keep.part" "$keep" && break
         echo "[sdk] try $try for ${out##*/} was slow or failed" >&2
     done
+    rm -f "$keep.part"
 fi
 [ -s "$keep" ] && cp "$keep" "$out" && exit 0
-exec /usr/bin/wget "${args[@]}"
+/usr/bin/wget "${args[@]}" && cp "$out" "$keep"
 WGET
     chmod +x "$HOME/shim/wget"
 fi
@@ -29,7 +31,7 @@ if [ -d /cache ]; then rm -rf dl; ln -s /cache/dl dl; fi
 sed -e 's,https://git.openwrt.org/feed/,https://github.com/openwrt/,' \
     -e 's,https://git.openwrt.org/project/,https://github.com/openwrt/,' \
     -e 's,https://git.openwrt.org/openwrt/,https://github.com/openwrt/,' \
-    feeds.conf.default | grep -E '^src-[a-z-]+ (base|packages|luci) ' > feeds.conf   # all that LuCI needs
+    feeds.conf.default | grep -vE ' (routing|telephony|video) ' > feeds.conf   # LuCI needs none of these
 # Feed indexing and package preparation may write into the feed directory.
 feed_dir="$(mktemp -d)"
 cp -R "/feed/$PACKAGE" "$feed_dir/"
