@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.8.0 — old WPA networks, from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.52 shows which of this access point's networks still allow WPA and can change them to WPA2 or WPA3 with the password they have. It can also switch this router's lights off at night and restart it once a week, if you want that. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.7.0 — backups and updates from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.50 can fetch this access point's settings as one file and install a new UniWRT when you press the button. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.6.0 — smart-home Wi-Fi from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.49 can keep TVs, plugs and cameras on a Wi-Fi of their own: they answer your devices, but can't open anything on your computers, phones or firewall. No VLAN needed. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.5.0 — Safer guest Wi-Fi, and reports that find problems.** Guest rules load again after a firmware upgrade, and a bad Wi-Fi change is undone even after a power cut. A Dev Logs report now says first what stands out: radios, channels, cables, guest network, memory.

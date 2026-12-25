@@ -537,6 +537,25 @@ def managing():
     x = subprocess.run(['busybox', 'sh', '-c', 'cd /etc/uci-defaults && for f in $(ls); do ( . "./$f" ) && a="$a $f"; done; rm -f $a'], capture_output=True, text=True)
     check('switched off meanwhile: the next start puts the settings back', up and "ssid 'Dark'" in flash[T + '/config/wireless'] and conf() == good and
           not os.path.exists(BOOT) and not os.path.exists(BOOT_COPY), (x.stderr, conf()[:300]))
+    # ---- a network that still allows WPA: told apart, may be changed to something better, never made
+    with open(T + '/config/wireless', 'a') as h:
+        h.write("".join("\nconfig wifi-iface '%s'\n\toption device 'radio0'\n\toption network 'lan'\n\toption mode 'ap'\n\toption ssid '%s'\n\toption encryption '%s'\n\toption key '%s'\n\toption disabled '1'\n" % x for x in (
+            ('attic', 'Attic', 'psk-mixed+tkip+ccmp', PSK), ('cellar', 'Cellar', 'psk', PSK), ('shed', 'Shed', 'wpa-mixed', PSK))))
+    n = {x['id']: x for x in mine('wifi')[1]['nets']}
+    check('WPA, alone or with WPA2, is told; RADIUS and the others are not that', [(n[i]['old'], n[i]['simple'], n[i]['security']) for i in ('attic', 'cellar', 'shed', 'default_radio0')] ==
+          [(True, False, 'other')] * 2 + [(False, False, 'other'), (False, True, 'mixed')], n)
+    check('it can not be asked for', [change([dict(op, security=x)]).get('error') for op in ({'op': 'net', 'id': 'attic'}, net, add) for x in ('old', 'other', 'psk-mixed')] == ['security'] * 9)
+    forget()
+    d = change([{'op': 'net', 'id': 'attic', 'security': 'mixed'}, {'op': 'net', 'id': 'cellar', 'security': 'wpa2', 'key': 'another password'}])
+    mine('wifi_keep', {'token': d.get('token', '')})
+    n = {x['id']: x for x in mine('wifi')[1]['nets']}
+    check('changed to WPA2 and WPA3, with the password it had', d.get('ok') and n['attic']['security'] == 'mixed' and n['attic']['simple'] and not n['attic']['old'] and mine('wifi_key', {'id': 'attic'})[1].get('key') == PSK and
+          mine('wifi_key', {'id': 'cellar'})[1].get('key') == 'another password' and "'psk'" not in conf() and 'tkip' not in conf(), (d, n['attic']))
+    wait(lambda: calls() == ['wifi reload'])
+    with open(T + '/config/wireless', 'w') as h:
+        h.write(good)
+    forget()
+
     d = mine('wifi_set', {'rev': mine('wifi')[1]['rev'], 'ops': [dict(net, ssid='Undo me')], 'secs': 10 ** 9})[1]
     check('a radar channel gets longer, but never more than 15 minutes', d['undo'] == 900 and 890 <= mine('wifi')[1]['pending']['left'] <= 900 and
           subprocess.run(['pgrep', '-f', '^sleep 900$'], capture_output=True).returncode == 0, d)
@@ -737,7 +756,7 @@ def managing():
     local('unpair')
     check('disconnected: not allowed to manage either', local('manage', {'on': True}).get('error') == 'not-paired')
     asked = [x for x in REPLIES if PSK in x]
-    check('a password was only ever in the answer to "wifi_key"', len(asked) == 1, asked)
+    check('a password was only ever in the answer to "wifi_key"', len(asked) == 2 and all(json.loads(x)['result'][1].get('key') == PSK for x in asked), asked)      # asked for twice above
     with open(T + '/config/wireless', 'w') as f:
         f.write(WIRELESS)
     STATE['bss'].update(START)

@@ -467,10 +467,14 @@ function config() {
 		if ((s.mode ?? 'ap') != 'ap') { others++; return; }
 		let dev = type(s.device) == 'array' ? s.device : split(s.device ?? '', ' ');
 		let lan = type(s.network) == 'array' ? join(' ', s.network) : s.network ?? '';
-		push(nets, { id: s['.name'], radio: dev[0], ssid: s.ssid ?? 'OpenWrt', security: security_of(s), hidden: is_on(s.hidden),
+		let known = security_of(s), own = length(dev) == 1 && !is_on(s.ppsk) && !whole(s.key ?? '', /^[1-4]$/) && !s.wpa_psk_file;
+		push(nets, { id: s['.name'], radio: dev[0], ssid: s.ssid ?? 'OpenWrt', security: known, hidden: is_on(s.hidden),
 		             isolate: is_on(s.isolate), on: !is_on(s.disabled), lan, guest: lan == GUEST_NET, home: is_home(s.ifname), has_key: length(s.key ?? '') > 0,
 		             // a key per device, several radios as one, RADIUS…: its password and security stay as they are
-		             simple: length(dev) == 1 && security_of(s) != 'other' && !is_on(s.ppsk) && !whole(s.key ?? '', /^[1-4]$/) && !s.wpa_psk_file });
+		             simple: own && known != 'other',
+		             // WPA from before 2004, alone or with WPA2: one password too, so it can be changed to
+		             // something better. "simple" stays off for a UniSense that does not know this kind
+		             old: own && index([ 'psk', 'psk-mixed' ], split(s.encryption ?? '', '+')[0]) >= 0 });
 	});
 	return { c, radios, nets, others };
 }
@@ -547,7 +551,7 @@ function op_error(d, op, say) {
 	if ((guest || home) && has('lan')) return 'lan';
 	if (has('ssid') && !good_ssid(op.ssid)) return 'ssid';
 	if (has('lan') && index(lans(), op.lan) < 0) return 'lan';
-	if ((has('security') || has('key')) && net && !net.simple) return 'special';
+	if ((has('security') || has('key')) && net && !net.simple && !net.old) return 'special';
 	let sec = has('security') ? op.security : net.security, locked = sec != 'open' && sec != 'owe';
 	if (has('security') && !WRITES[sec]) return 'security';
 	if (has('security') && ((sec == 'mixed' || sec == 'wpa3') && !features().sae || sec == 'owe' && !features().owe)) return 'wpa3';
