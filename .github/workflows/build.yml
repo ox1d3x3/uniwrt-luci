@@ -230,7 +230,8 @@ jobs:
 
       - name: Use them
         run: |
-          command -v busybox >/dev/null || { sudo apt-get update && sudo apt-get install -y busybox; }
+          # not the runner's busybox-static: that one runs its own applets instead of the tests' stand-ins
+          dpkg -s busybox >/dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y busybox; }
           o="$RUNNER_TEMP/owtools"
           printf '%s\n' "BUSYBOX=$o/busybox" "BUSYBOX_LINKS=$o/busybox.links" "UCI_BIN=$o/uci" "APK_BIN=$o/apk" >> "$GITHUB_ENV"
 
