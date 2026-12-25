@@ -78,16 +78,17 @@ ubus call "$A" rrm_nr_list
 sleep 3
 t "the device stayed connected through all of it" '[ "$(gone)" = "$was" ] && cli status | grep -q COMPLETED'
 # a device that comes now is told that it may ask (one that is on asks from its next connection on)
-cli reassociate >/dev/null; sleep 4
+cli disconnect >/dev/null; cli bss_flush 0 >/dev/null; cli reconnect >/dev/null
+for i in $(seq 20); do sleep 1; cli status | grep -q COMPLETED && break; done; sleep 1
 cli neighbor_rep_request; sleep 2
 grep "RRM-NEIGHBOR-REP" /tmp/sta.log
-t "it asks, and hears of 5 GHz with this name" 'grep "RRM-NEIGHBOR-REP-RECEIVED" /tmp/sta.log | grep -qi "$b.*chan=36"' "$(ubus call "$A" get_status | grep -A8 rrm)"
+t "it asks, and hears of 5 GHz with this name" 'grep "RRM-NEIGHBOR-REP-RECEIVED" /tmp/sta.log | grep -qi "$b.*chan=36"' "$(ubus call "$A" get_status | jsonfilter -e "@.rrm" -e "@.wnm")"
 if ubus -v list "$A" | grep -q bss_transition_request; then
 	t "this hostapd has 802.11v too" 'echo "$r" | grep -q "\"trans\": 2"' "$r"
 	w() { ubus call "$A" get_status | jsonfilter -e "@.wnm.$1"; }
 	t "until now nobody was told to move" '[ "$(w bss_transition_request_tx)" = 0 ]' "$(ubus call "$A" get_status)"
 	cli wnm_bss_query 0; sleep 3
-	t "and it answers a device that asks where to go" '[ "$(w bss_transition_query_rx)" = 1 ] && [ "$(w bss_transition_request_tx)" = 1 ]' "$(ubus call "$A" get_status)"
+	t "and it answers a device that asks where to go" '[ "$(w bss_transition_query_rx)" = 1 ] && [ "$(w bss_transition_request_tx)" = 1 ]' "$(ubus call "$A" get_status | jsonfilter -e "@.wnm")"
 fi
 r="$(roam '{"what":"off"}')"
 t "switched off: the lists are empty" '[ "$(ubus call "$A" rrm_nr_list | jsonfilter -e "@.list[*]" | wc -l)" = 0 ]' "$(ubus call "$A" rrm_nr_list)"
