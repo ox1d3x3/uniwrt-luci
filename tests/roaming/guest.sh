@@ -35,7 +35,7 @@ for r in $1 $2; do
 	uci set "wireless.net$i.ssid=Home & <b>"; uci set "wireless.net$i.encryption=psk2"; uci set "wireless.net$i.key=only for this test"
 	i=$((i + 1))
 done
-uci set "wireless.$3.disabled=1"
+uci set "wireless.$3.disabled=1"; uci set "wireless.$3.country=AU"      # 25.12 takes one country for all
 uci commit wireless; logger MARK; sleep 1; wifi reload; sleep 15
 ubus list 'hostapd.*'
 A="$(ubus list 'hostapd.*' | grep ap0 | sed -n 1p)"; B="$(ubus list 'hostapd.*' | grep ap0 | sed -n 2p)"
@@ -54,10 +54,12 @@ network={
 	freq_list=2437
 }
 X
-wpa_supplicant -B -i sta0 -c /tmp/sta.conf -f /tmp/sta.log -t -d
+wpa_supplicant -i sta0 -c /tmp/sta.conf > /tmp/sta.out 2>&1 &
 cli() { wpa_cli -p /tmp/sta -i sta0 "$@"; }
+sleep 2
+(sleep 300 | wpa_cli -p /tmp/sta -i sta0) > /tmp/sta.log 2>&1 &      # what it hears
 for i in $(seq 20); do cli status | grep -q COMPLETED && break; sleep 1; done
-t "a device is on 2.4 GHz" 'cli status | grep -q "wpa_state=COMPLETED" && cli status | grep -q "freq=2437"' "$(cli status)"
+t "a device is on 2.4 GHz" 'cli status | grep -q "wpa_state=COMPLETED" && cli status | grep -q "freq=2437"' "$(cli status) $(cat /tmp/sta.out)"
 gone() { grep -c "CTRL-EVENT-DISCONNECTED" /tmp/sta.log; }
 was="$(gone)"
 t "without help it can not even ask" 'cli neighbor_rep_request | grep -q FAIL'
@@ -80,15 +82,15 @@ cli reassociate >/dev/null; sleep 4
 cli neighbor_rep_request; sleep 2
 grep "RRM-NEIGHBOR-REP" /tmp/sta.log
 t "it asks, and hears of 5 GHz with this name" 'grep "RRM-NEIGHBOR-REP-RECEIVED" /tmp/sta.log | grep -qi "$b.*chan=36"' "$(ubus call "$A" get_status | grep -A8 rrm)"
-n="$(gone)"; f="$(cli status | sed -n 's/^freq=//p')"
 if ubus -v list "$A" | grep -q bss_transition_request; then
 	t "this hostapd has 802.11v too" 'echo "$r" | grep -q "\"trans\": 2"' "$r"
-	cli wnm_bss_query 0; sleep 4
-	grep -i "WNM: BSS Transition Management Request\|WNM: Neighbor\|WNM: .*neighbor" /tmp/sta.log | tail -4
-	t "and answers when the device asks where to go" 'grep -qi "WNM: BSS Transition Management Request" /tmp/sta.log'
+	w() { ubus call "$A" get_status | jsonfilter -e "@.wnm.$1"; }
+	t "until now nobody was told to move" '[ "$(w bss_transition_request_tx)" = 0 ]' "$(ubus call "$A" get_status)"
+	cli wnm_bss_query 0; sleep 3
+	t "and it answers a device that asks where to go" '[ "$(w bss_transition_query_rx)" = 1 ] && [ "$(w bss_transition_request_tx)" = 1 ]' "$(ubus call "$A" get_status)"
 fi
-t "never without being asked: nobody was moved in the time before" '[ "$(ubus call "$A" get_status | jsonfilter -e "@.wnm.bss_transition_request_tx" 2>/dev/null || echo 0)" -le 1 ]' "$(ubus call "$A" get_status)"
 r="$(roam '{"what":"off"}')"
 t "switched off: the lists are empty" '[ "$(ubus call "$A" rrm_nr_list | jsonfilter -e "@.list[*]" | wc -l)" = 0 ]' "$(ubus call "$A" rrm_nr_list)"
+kill %1 %2 2>/dev/null
 echo "$P passed, $F failed"
 [ $F = 0 ]
