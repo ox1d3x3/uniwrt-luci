@@ -5,7 +5,7 @@ P=0; F=0
 t() { if eval "$2"; then P=$((P + 1)); echo "  ok  $1"; else F=$((F + 1)); echo "FAIL  $1  $3"; fi; }
 till() { n=0; until eval "$1"; do n=$((n + 1)); [ $n -lt "${2:-40}" ] || return 1; sleep 1; done; }
 rules() { nft list table bridge unisense_home 2>/dev/null | grep -q 'goto home_out'; }
-guests() { ubus call unisense.ap status | jsonfilter -e '@.guest' | grep -q '"ok": true'; }
+guests() { [ "$(ubus call unisense.ap diag | jsonfilter -e '@.guest.rate' -e '@.guest.error')" = 0 ] && nft list table inet unisense_guest | grep -q masquerade; }
 on_air() { [ -d /sys/class/net/ushome0/brport ] && ubus list hostapd.ushome0 >/dev/null 2>&1; }
 SVC=/etc/init.d/unisense-guest; AGAIN=/etc/uci-defaults/01-unisense-apart; BOOT=/etc/uci-defaults/00-unisense-undo
 
@@ -15,12 +15,12 @@ make)
 	sed 's/^function may_manage(req) {/&\n	return true;/' /root/unisense-ap > /usr/share/rpcd/ucode/unisense-ap
 	/etc/init.d/rpcd restart
 	$SVC home 1 all; sleep 2
-	t "as OpenWrt comes, a module is missing: no rules, and it says which package" '! rules && [ "$(ubus call unisense.ap status | jsonfilter -e "@.home.error" -e "@.home.need" | tr "\n" " ")" = "rules kmod-nft-bridge " ] && logread | grep -q "needs the package kmod-nft-bridge"' "$(ubus call unisense.ap status | jsonfilter -e '@.home'; logread | tail -5)"
-	if command -v apk >/dev/null; then apk add kmod-nft-bridge; else opkg install kmod-nft-bridge; fi >/dev/null 2>&1
+	t "as OpenWrt comes, a module is missing: no rules, and it says which package" '! rules && [ "$(ubus call unisense.ap diag | jsonfilter -e "@.home.error" -e "@.home.need" | tr "\n" " ")" = "rules kmod-nft-bridge " ] && logread | grep -q "needs the package kmod-nft-bridge"' "$(ubus call unisense.ap diag | jsonfilter -e '@.home'; logread | tail -5)"
+	if command -v apk >/dev/null; then apk add kmod-nft-bridge; else opkg update; opkg install kmod-nft-bridge; fi >/dev/null 2>&1
 	$SVC home 1 all
 	t "with it, OpenWrt's own kernel and nft take the rules" 'till rules 10' "$(cat /var/run/unisense-guest/home.*; nft -f "$(ls /var/run/unisense-guest/home.nft.* | head -1)" 2>&1 | head -30)"
 	$SVC create - 0
-	t "the guest network needs nothing extra" 'till guests' "$(ubus call unisense.ap status | jsonfilter -e '@.guest'; logread | tail -10)"
+	t "the guest network needs nothing extra" 'till guests' "$(ubus call unisense.ap diag | jsonfilter -e '@.guest'; logread | tail -10)"
 	uci set wireless.visitors=wifi-iface; uci set wireless.visitors.device="$(uci get wireless.net1.device)"; uci set wireless.visitors.mode=ap
 	uci set wireless.visitors.network=usguest; uci set wireless.visitors.ssid=Visitors; uci set wireless.visitors.encryption=psk2; uci set wireless.visitors.key='only for this test'
 	uci set wireless.things=wifi-iface; uci set wireless.things.device="$(uci get wireless.net0.device)"; uci set wireless.things.mode=ap
@@ -33,7 +33,7 @@ make)
 	sync ;;
 started)
 	t "after a restart: the rules stand, and its Wi-Fi is on the air" 'till "rules && on_air" 60' "$(uci show wireless.things; logread | grep -i unisense)"
-	t "so does the guest network" 'till guests 60' "$(ubus call unisense.ap status | jsonfilter -e '@.guest')"
+	t "so does the guest network" 'till guests 60' "$(ubus call unisense.ap diag | jsonfilter -e '@.guest')"
 	t "the look at every start stays, and changed nothing" '[ -s $AGAIN ] && [ "$(uci -q get wireless.things.disabled)" != 1 ]' "$(ls -la /etc/uci-defaults)"
 	till 'ubus list unisense.ap >/dev/null 2>&1' 20
 	rev="$(ubus call unisense.ap wifi | jsonfilter -e '@.rev')"
