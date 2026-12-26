@@ -14,7 +14,7 @@ make)
 	sed 's/^function may_manage(req) {/&\n	return true;/' /root/unisense-ap > /usr/share/rpcd/ucode/unisense-ap
 	/etc/init.d/rpcd restart
 	$SVC home 1 all
-	t "OpenWrt's own kernel and nft take the rules" 'till rules 10' "$(logread | tail -5)"
+	t "OpenWrt's own kernel and nft take the rules" 'till rules 10' "$(cat /var/run/unisense-guest/home.error; nft -f "$(ls /var/run/unisense-guest/home.nft.* | head -1)" 2>&1 | head -40; nft --version; lsmod | grep -E '^nf|bridge'; opkg list-installed 2>/dev/null | grep nft; apk list -I 2>/dev/null | grep nft)"
 	uci set wireless.things=wifi-iface; uci set wireless.things.device="$(uci get wireless.net0.device)"; uci set wireless.things.mode=ap
 	uci set wireless.things.network=lan; uci set wireless.things.ifname=ushome0; uci set wireless.things.ssid=Things
 	uci set wireless.things.encryption=psk2; uci set wireless.things.key='only for this test'
