@@ -249,7 +249,8 @@ function home_state() {
 	let p = popen(NFT + ' list chain bridge unisense_home forward 2>/dev/null', 'r'), rules = p?.read('all') ?? '';
 	p?.close();
 	let error = trim(readfile(GUEST_RUN + '/home.error', 16) ?? '') || (index(rules, 'goto home_out') >= 0 && index(rules, 'goto home_in') >= 0 ? '' : 'rules');
-	return { ok: !error, error, inet: s.inet == '1', who: s.who == 'some' ? 'some' : 'all', macs: filter(type(s.mac) == 'array' ? s.mac : [], mac_of) };
+	let need = error == 'rules' ? trim(readfile(GUEST_RUN + '/home.need', 32) ?? '') : '';      // the package that is missing
+	return { ok: !error, error, inet: s.inet == '1', who: s.who == 'some' ? 'some' : 'all', macs: filter(type(s.mac) == 'array' ? s.mac : [], mac_of), ...(length(need) ? { need } : {}) };
 }
 function is_home(dev) { return substr(dev ?? '', 0, length(HOME_DEV)) == HOME_DEV; }
 

@@ -203,11 +203,14 @@ home_load() {
 	me="$(ip -4 -o addr show scope global 2>/dev/null | sed -nE 's/.* inet ([0-9.]+)\/.*/\1/p')"
 	at="$([ -z "$gw" ] || ip -4 neigh show "$gw" 2>/dev/null | sed -nE 's/.* lladdr ([0-9a-f:]{17}).*/\1/p' | head -n 1)"
 	macs="$(for at_mac in $(uci -q get unisense.home.mac); do echo "$at_mac"; done | grep -E '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' | sort -u)"
+	# without this module the kernel takes no rule about a bridge's interfaces, and OpenWrt does not have it by itself
+	if [ -d /sys/module/nft_meta_bridge ] || [ -n "$(find "/lib/modules/$(uname -r)/" -name 'nft_meta_bridge.ko*' 2>/dev/null)" ]; then rm -f "$RUN/home.need"; else echo kmod-nft-bridge > "$RUN/home.need"; fi
 	if ! { home_rules "$gw" "$me" "$(uci -q get unisense.home.inet)" "$(uci -q get unisense.home.who)" "$at" "$macs" > "$RUN/home.nft.$$" && nft -f "$RUN/home.nft.$$"; }; then
 		echo rules > "$RUN/home.error"
+		[ ! -s "$RUN/home.need" ] || guest_log "the smart-home Wi-Fi needs the package $(cat "$RUN/home.need"): install it on this router, then switch this Wi-Fi on again"
 		return 1
 	fi
-	rm -f "$RUN/home.nft.$$" "$RUN/home.error"
+	rm -f "$RUN/home.nft.$$" "$RUN/home.error" "$RUN/home.need"
 	echo "$gw $(echo $me)" > "$RUN/home.at"
 }
 
