@@ -50,7 +50,7 @@ services() {
 ci() {
 	local until=$(( $(date +%s) + ${1:-540} )) sha id="" s=""; sha="$(git rev-parse HEAD)"
 	while :; do
-		[ -n "$id" ] || id="$(gh api "repos/$REPO/actions/runs?head_sha=$sha" -q '.workflow_runs[0].id // empty' 2>/dev/null || true)"
+		[ -n "$id" ] || id="$(gh api "repos/$REPO/actions/workflows/build.yml/runs?head_sha=$sha" -q '.workflow_runs[0].id // empty' 2>/dev/null || true)"
 		[ -z "$id" ] || s="$(gh api "repos/$REPO/actions/runs/$id" -q '.status + " " + (.conclusion // "")' 2>/dev/null || true)"
 		case "$s" in completed*) break ;; esac
 		[ "$(date +%s)" -lt "$until" ] || { echo "ci: ${sha:0:7} still running${id:+ (run $id)}"; return 2; }

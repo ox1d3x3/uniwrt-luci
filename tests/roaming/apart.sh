@@ -1,0 +1,46 @@
+#!/bin/sh
+# The smart-home Wi-Fi's rules on a real OpenWrt (x86, in a virtual machine, made-up radio): at a start, after a power
+# cut in the middle of a change, and after a firmware upgrade that comes without UniWRT. After guest.sh, by roaming.yml
+P=0; F=0
+t() { if eval "$2"; then P=$((P + 1)); echo "  ok  $1"; else F=$((F + 1)); echo "FAIL  $1  $3"; fi; }
+till() { n=0; until eval "$1"; do n=$((n + 1)); [ $n -lt "${2:-40}" ] || return 1; sleep 1; done; }
+rules() { nft list table bridge unisense_home 2>/dev/null | grep -q 'goto home_out'; }
+on_air() { [ -d /sys/class/net/ushome0/brport ] && ubus list hostapd.ushome0 >/dev/null 2>&1; }
+SVC=/etc/init.d/unisense-guest; AGAIN=/etc/uci-defaults/01-unisense-apart; BOOT=/etc/uci-defaults/00-unisense-undo
+
+case "$1" in
+make)
+	cp /root/unisense-guest $SVC; chmod 755 $SVC
+	sed 's/^function may_manage(req) {/&\n	return true;/' /root/unisense-ap > /usr/share/rpcd/ucode/unisense-ap
+	/etc/init.d/rpcd restart
+	$SVC home 1 all
+	t "OpenWrt's own kernel and nft take the rules" 'till rules 10' "$(logread | tail -5)"
+	uci set wireless.things=wifi-iface; uci set wireless.things.device="$(uci get wireless.net0.device)"; uci set wireless.things.mode=ap
+	uci set wireless.things.network=lan; uci set wireless.things.ifname=ushome0; uci set wireless.things.ssid=Things
+	uci set wireless.things.encryption=psk2; uci set wireless.things.key='only for this test'
+	uci commit wireless; wifi reload
+	t "its Wi-Fi is on the air" 'till on_air' "$(ubus list 'hostapd.*'; logread | tail -20)"
+	sysupgrade -l > /tmp/kept
+	t "an upgrade keeps its settings, its start and the look at every start" 'grep -qx /etc/config/unisense /tmp/kept && grep -qx /etc/rc.d/S19unisense-guest /tmp/kept && grep -qx $AGAIN /tmp/kept && ! grep -qx $SVC /tmp/kept' "$(cat /tmp/kept)"
+	sync ;;
+started)
+	t "after a restart: the rules stand, and its Wi-Fi is on the air" 'till "rules && on_air" 60' "$(uci show wireless.things; logread | grep -i unisense)"
+	t "the look at every start stays, and changed nothing" '[ -s $AGAIN ] && [ "$(uci -q get wireless.things.disabled)" != 1 ]' "$(ls -la /etc/uci-defaults)"
+	till 'ubus list unisense.ap >/dev/null 2>&1' 20
+	rev="$(ubus call unisense.ap wifi | jsonfilter -e '@.rev')"
+	r="$(ubus call unisense.ap wifi_set "{\"rev\":\"$rev\",\"ops\":[{\"op\":\"del\",\"id\":\"things\"}]}")"
+	t "its Wi-Fi is deleted, not confirmed yet" 'echo "$r" | grep -q token && [ -z "$(uci -q get wireless.things)" ]' "$r"
+	r="$(ubus call unisense.ap home '{"on":false}')"
+	t "its rules can not be taken away meanwhile" 'echo "$r" | grep -q busy && rules' "$r"
+	sleep 4 ;;                    # the power goes now
+cut)
+	t "after a power cut the Wi-Fi settings from before are back" '[ "$(uci -q get wireless.things.ifname)" = ushome0 ] && [ "$(uci show wireless | grep -c =wifi-iface)" = 3 ] && [ ! -e $BOOT ]' "$(uci show wireless; ls -la /etc/uci-defaults /etc/config)"
+	t "with the rules" 'till "rules && on_air" 60' "$(logread | grep -i unisense)"
+	sync ;;
+upgraded)
+	t "a new firmware, without UniWRT" '[ ! -e $SVC ] && [ ! -e /root/unisense-guest ] && [ "$(uci -q get unisense.home)" = home ]' "$(ls -la /etc/init.d /root)"
+	t "its Wi-Fi is switched off, the others are not" '[ "$(uci -q get wireless.things.disabled)" = 1 ] && [ "$(uci -q get wireless.net0.disabled)" != 1 ]' "$(uci show wireless; ls -la /etc/uci-defaults)"
+	t "the log says why, and it is looked at again next time" 'logread | grep -q "UniWRT is missing" && [ -s $AGAIN ]' "$(logread | grep -i unisense)" ;;
+esac
+echo "$1: $P passed, $F failed"
+[ $F = 0 ]
