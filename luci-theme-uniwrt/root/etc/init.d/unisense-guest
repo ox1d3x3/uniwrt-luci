@@ -327,7 +327,8 @@ again_script() {
 		for id in $ids; do
 			[ "$(uci -q get "wireless.$id.disabled")" != 1 ] || continue
 			uci -q set "wireless.$id.disabled=1"
-			logger -t unisense-guest "UniWRT is missing, and with it the rules of the Wi-Fi $id: switched off. Install UniWRT, then switch it on in UniSense"
+			# the log does not run yet, but it reads the kernel's when it starts
+			( echo "unisense-guest: UniWRT is missing, and with it the rules of the Wi-Fi $id: switched off. Install UniWRT, then switch it on in UniSense" > /dev/kmsg ) 2>/dev/null
 		done
 		uci -q commit wireless
 	fi

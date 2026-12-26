@@ -623,7 +623,7 @@ function keep_for_boot(before) {
 	mkdir('/etc/uci-defaults', 0o755);
 	return writefile(BOOT_COPY + '.new', before) == length(before) && chmod(BOOT_COPY + '.new', 0o600) && rename(BOOT_COPY + '.new', BOOT_COPY) &&
 		writefile(BOOT, `# made by UniSense: this router was switched off before a Wi-Fi change was confirmed\n` +
-			`[ ! -s ${BOOT_COPY} ] || { mv ${BOOT_COPY} ${WIRELESS}; logger -t unisense "started before a Wi-Fi change was confirmed: put the settings from before it back"; }\n:\n`) != null;
+			`[ ! -s ${BOOT_COPY} ] || { mv ${BOOT_COPY} ${WIRELESS}; ( echo "unisense: started before a Wi-Fi change was confirmed: put the settings from before it back" > /dev/kmsg ) 2>/dev/null; }\n:\n`) != null;
 }
 
 function detached(cmd) { return system('(' + cmd + ') </dev/null >/dev/null 2>&1 &') == 0; }

@@ -45,6 +45,7 @@ started)
 cut)
 	t "after a power cut the Wi-Fi settings from before are back" '[ "$(uci -q get wireless.things.ifname)" = ushome0 ] && [ "$(uci show wireless | grep -c =wifi-iface)" = 4 ] && [ ! -e $BOOT ]' "$(uci show wireless; ls -la /etc/uci-defaults /etc/config)"
 	t "with the rules" 'till "rules && on_air" 60' "$(logread | grep -i unisense)"
+	t "and the log tells it" 'logread | grep -q "started before a Wi-Fi change was confirmed"' "$(logread | grep -i unisense)"
 	sync ;;
 upgraded)
 	t "a new firmware, without UniWRT" '[ ! -e $SVC ] && [ ! -e /root/unisense-guest ] && [ "$(uci -q get unisense.home)" = home ]' "$(ls -la /etc/init.d /root)"
