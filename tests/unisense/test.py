@@ -1233,6 +1233,14 @@ def smart_home():
     check('…while what goes to a smart device does', n() > before)
 
     print('  changes, and what happens without the rules')
+    inside('plug', sys.executable, '-c', "import socket\ns=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)\nfor i in range(400): s.sendto(b'x',('203.0.113.9',9))")
+    for ns in ('plug', 'cam'):                            # then not a word from them while the rules are loaded again
+        inside(ns, 'ip', 'link', 'set', 'eth0', 'arp', 'off')
+    ap('/etc/init.d/unisense-guest', 'start')
+    time.sleep(3.5)
+    for ns in ('plug', 'cam'):
+        inside(ns, 'ip', 'link', 'set', 'eth0', 'arp', 'on')
+    check('rules loaded again while nothing is said: not taken for a way past them', mine('status')['home']['ok'] and "option disabled '1'" not in conf().split("option ifname 'ushome0'")[1].split('config ')[0], (mine('status')['home'], conf()[-600:]))
     mine('home', {'on': True, 'inet': False, 'who': 'all'})
     wait(lambda: (mine('status')['home'] or {}).get('inet') is False and get('desk', 'http://192.168.1.31/', 1), 8)
     h = mine('status')['home']

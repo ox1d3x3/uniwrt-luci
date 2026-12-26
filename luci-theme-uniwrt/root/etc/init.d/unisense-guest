@@ -205,6 +205,7 @@ home_load() {
 	macs="$(for at_mac in $(uci -q get unisense.home.mac); do echo "$at_mac"; done | grep -E '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' | sort -u)"
 	# without this module the kernel takes no rule about a bridge's interfaces, and OpenWrt does not have it by itself
 	if [ -d /sys/module/nft_meta_bridge ] || [ -n "$(find "/lib/modules/$(uname -r)/" -name 'nft_meta_bridge.ko*' 2>/dev/null)" ]; then rm -f "$RUN/home.need"; else echo kmod-nft-bridge > "$RUN/home.need"; fi
+	home_count > "$RUN/home.base"            # new rules count from 0, whoever loads them: watch compares the two
 	if ! { home_rules "$gw" "$me" "$(uci -q get unisense.home.inet)" "$(uci -q get unisense.home.who)" "$at" "$macs" > "$RUN/home.nft.$$" && nft -f "$RUN/home.nft.$$"; }; then
 		echo rules > "$RUN/home.error"
 		[ ! -s "$RUN/home.need" ] || guest_log "the smart-home Wi-Fi needs the package $(cat "$RUN/home.need"): install it on this router, then switch this Wi-Fi on again"
@@ -249,12 +250,14 @@ home_count() { cat /sys/class/net/ushome*/statistics/rx_packets 2>/dev/null | aw
 home_saw() { nft list chain bridge unisense_home seen 2>/dev/null | sed -nE 's/.*counter packets ([0-9]+) .*/\1/p' | head -n 1; }
 
 watch() {
-	local tries=0 none=0 base saw at
+	local tries=0 none=0 now base saw at
 	exec 1000>&-                       # procd.sh locks the service for every call of this script: this one stays
-	base="$(home_count)"
 	while sleep "${UNISENSE_HOME_EVERY:-5}"; do
 		[ -n "$(uci -q get unisense.home)" ] || return 0
 		saw="$(home_saw)"
+		now="$(home_count)"; base="$(cat "$RUN/home.base" 2>/dev/null)"
+		# an interface that was made again counts from 0, too
+		[ "$now" -ge "${base:-0}" ] || { base="$now"; echo "$now" > "$RUN/home.base"; }
 		at="$(home_way) $(echo $(ip -4 -o addr show scope global 2>/dev/null | sed -nE 's/.* inet ([0-9.]+)\/.*/\1/p'))"
 		# bridger can start after this did, or be installed later
 		if [ -z "$saw" ] || pidof bridger >/dev/null 2>&1 || { [ "${at%% *}" ] && [ "$at" != "$(cat "$RUN/home.at" 2>/dev/null)" ]; }; then
@@ -264,11 +267,10 @@ watch() {
 				tries=$((tries + 1)); [ "$tries" -lt 3 ] || { home_shut; break; }
 				sleep 1
 			done
-			base="$(home_count)"
-		elif [ "$saw" = 0 ] && [ "$(($(home_count) - base))" -gt 200 ]; then
+		elif [ "$saw" = 0 ] && [ -n "$base" ] && [ "$((now - base))" -gt 200 ]; then
 			# something takes its packets past the bridge: the rules would mean nothing
 			echo bypass > "$RUN/home.error"
-			home_shut; base="$(home_count)"
+			home_shut; home_count > "$RUN/home.base"
 		fi
 		# a change that was undone, or a Wi-Fi deleted by hand: nothing to keep apart any more
 		if [ -z "$(home_wifi)" ] && ! home_undo; then none=$((none + 1)); else none=0; fi
