@@ -42,5 +42,7 @@ More than one chat works on `main`: `git fetch` and fast-forward before starting
 - A new command for the browser needs an entry in the ACL file; users then have to sign in again.
 - ucode: check complete values with `whole(v, /^…$/)`, never `match()`. Since OpenWrt 25.12.7 `^` and `$` also match at a line break.
 - `unisense-ap` runs inside rpcd: never call `iwinfo`, `luci-rpc`, `session` or `uci` over ubus from it, or LuCI hangs. The replies of `status` and `names` and the pairing code are read by UniSense: do not change their format.
+- Smart-home and guest Wi-Fi: never on the air without their rules. While a Wi-Fi change can be undone (`/tmp/unisense-undo/wireless.*`) their rules must not go. `/etc/uci-defaults/01-unisense-apart` fails on purpose, so it runs at every start and switches them off on a firmware without UniWRT.
+- The bridge rules need `kmod-nft-bridge`, which OpenWrt does not ship; Ubuntu's kernel has it, so only `.github/workflows/roaming.yml` (OpenWrt in a virtual machine: restart, power cut, upgrade) shows what a router does.
 - Makefiles: `conffiles`, `prerm` and `postrm` go above `include luci.mk`, or they are silently left out.
 - Reports must not contain names, addresses or passwords. Say honestly what was not tested on a real router.
