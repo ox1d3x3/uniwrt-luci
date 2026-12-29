@@ -18,6 +18,7 @@ Do not print `README.md` (45 KB), `tests/unisense/test.py` or CI logs as a whole
 |---|---|
 | `luci-theme-uniwrt/htdocs/luci-static/uniwrt/css/cascade.css` | All styles |
 | `luci-theme-uniwrt/htdocs/luci-static/resources/*-uniwrt.js` | Menu, header status, updates, Dev Logs, UniSense button |
+| `luci-theme-uniwrt/htdocs/luci-static/resources/slow-uniwrt.js` | Names, Wi-Fi networks and interfaces, shared by the pages and asked for rarely |
 | `…/resources/view/uniwrt/` | Pages: overview, network map, settings, Dev Logs |
 | `luci-theme-uniwrt/ucode/template/themes/uniwrt/` | Header, footer, sign-in, **`version`** |
 | `luci-theme-uniwrt/root/usr/libexec/` | `uniwrt-ota` (updates), `uniwrt-report` (Dev Logs, router part) |

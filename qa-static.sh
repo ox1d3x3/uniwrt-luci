@@ -37,6 +37,13 @@ else
   bad "names from UniSense (see above)"
 fi
 
+echo "== Rarely asked data =="
+if [ -n "$NODE" ] && "$NODE" tests/test-slow-data.js; then
+  ok "names, Wi-Fi networks and interfaces are asked for only when they can have changed"
+else
+  bad "rarely asked data (see above)"
+fi
+
 echo "== JSON validity =="
 while IFS= read -r f; do
   if python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$f" 2>/tmp/jsonerr; then ok "$f"; else bad "$f"; cat /tmp/jsonerr; fi

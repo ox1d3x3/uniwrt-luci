@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.9.2 — less work for the router.** The Network Map and the Overview ask for device names, Wi-Fi networks and interfaces only when they can have changed, and pages open with fewer requests.
 - **v2.9.1 — safer smart-home Wi-Fi, guests and backups.** Fixes from an audit of 2.6 to 2.9: the smart-home Wi-Fi can't come back without its rules after an undone change, a firmware upgrade or a restored backup, *no Internet* has no way around it any more, and it now says which package it needs (`kmod-nft-bridge`); a backup leaves out private keys under any file name.
 - **v2.9.0 — help for devices that move, with OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.53 can tell this access point about your others with the same Wi-Fi. A device that asks gets the list and decides by itself; none is moved. [How it works](#with-an-opnsense-firewall-unisense).
 - **v2.8.0 — old WPA networks, from OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.52 shows which of this access point's networks still allow WPA and can change them to WPA2 or WPA3 with the password they have. It can also switch this router's lights off at night and restart it once a week, if you want that. [How it works](#with-an-opnsense-firewall-unisense).

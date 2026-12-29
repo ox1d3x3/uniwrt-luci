@@ -11,6 +11,7 @@ ACL files, and talks to them the way UniSense does: JSON-RPC on /ubus. procd, ne
 are stand-ins with the same reply format (router.uc). Runs in its own mount and network
 namespace (with a real br-lan), so the machine's /etc/config and ports are never touched.
 """
+import re
 import base64
 import hashlib
 import json
@@ -796,6 +797,8 @@ def managing():
     STATE['bss'].update({k: json.loads(json.dumps(v)) for k, v in START.items()})
     write_state()
     check('no account may ask for it', mine('diag')[0] != 0)
+    x = re.search(r'\[unisense requests\]  since (\d+) min', diag())
+    check('how long it has counted is not from the time of day, which jumps when a router gets it', x and int(x.group(1)) < 30, x)
 
     # ---- without HTTPS
     sh('uci', 'delete', 'uhttpd.main.listen_https')
