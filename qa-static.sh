@@ -37,6 +37,13 @@ else
   bad "names from UniSense (see above)"
 fi
 
+echo "== Dev Logs =="
+if [ -n "$NODE" ] && "$NODE" tests/test-devlog.js; then
+  ok "calls have their names, and a busy router is noted"
+else
+  bad "Dev Logs (see above)"
+fi
+
 echo "== Rarely asked data =="
 if [ -n "$NODE" ] && "$NODE" tests/test-slow-data.js; then
   ok "names, Wi-Fi networks and interfaces are asked for only when they can have changed"
