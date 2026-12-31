@@ -25,7 +25,7 @@ Do not print `README.md` (45 KB), `tests/unisense/test.py` or CI logs as a whole
 | `luci-theme-uniwrt/root/usr/share/uniwrt/diag.uc` | "Look at this first" checks in a report |
 | `luci-theme-uniwrt/root/usr/share/rpcd/ucode/unisense-ap` | Everything UniSense may ask or change |
 | `luci-theme-uniwrt/root/etc/init.d/unisense-guest` | Guest network and its rules |
-| `luci-theme-uniwrt-full/` | Full edition add-on (Traffic Map) |
+| `luci-theme-uniwrt-full/` | Full edition add-on (Traffic Map, device makers). `scripts/make-geo.py` and `make-makers.py` build its data, not in git |
 | `uniwrt-apply.sh` | Installer, updater and uninstaller |
 
 ## Release

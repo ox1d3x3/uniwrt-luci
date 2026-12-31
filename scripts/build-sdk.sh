@@ -40,6 +40,7 @@ FULL="${PACKAGE}-full"
 cp -R "/feed/$FULL" "$feed_dir/"
 cp "/feed/$PACKAGE/ucode/template/themes/uniwrt/version" "$feed_dir/$FULL/version"
 test -s "$feed_dir/$FULL/htdocs/luci-static/uniwrt/geo/geo.bin.gz" || { echo "geo.bin.gz missing: run scripts/make-geo.py first" >&2; exit 1; }
+test -s "$feed_dir/$FULL/htdocs/luci-static/uniwrt/makers.bin.gz" || { echo "makers.bin.gz missing: run scripts/make-makers.py first" >&2; exit 1; }
 echo "src-link $FEEDNAME $feed_dir" >> feeds.conf
 ./scripts/feeds update -a
 ./scripts/feeds install -p "$FEEDNAME" "$PACKAGE" "$FULL"

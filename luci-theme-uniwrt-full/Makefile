@@ -2,13 +2,13 @@
 # Copyright (C) 2026 ox1d3x3 <https://github.com/ox1d3x3>
 #
 # UniWRT Portal Full: optional extras for routers with more headroom
-# (currently the Traffic Map). Requires luci-theme-uniwrt.
+# (the Traffic Map, and who made each device on the Network Map). Requires luci-theme-uniwrt.
 # This is free software, licensed under the Apache License 2.0.
 #
 
 include $(TOPDIR)/rules.mk
 
-LUCI_TITLE:=UniWRT Portal Full - Traffic Map and other extras for stronger routers
+LUCI_TITLE:=UniWRT Portal Full - Traffic Map, device makers and other extras for stronger routers
 LUCI_DEPENDS:=+luci-theme-uniwrt +rpcd-mod-ucode
 LUCI_PKGARCH:=all
 

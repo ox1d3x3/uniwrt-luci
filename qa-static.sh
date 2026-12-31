@@ -37,6 +37,13 @@ else
   bad "names from UniSense (see above)"
 fi
 
+echo "== Device makers =="
+if [ -n "$NODE" ] && "$NODE" tests/test-makers.js; then
+  ok "the browser finds what the builder wrote, for all three sizes of prefix"
+else
+  bad "device makers (see above)"
+fi
+
 echo "== Dev Logs =="
 if [ -n "$NODE" ] && "$NODE" tests/test-devlog.js; then
   ok "calls have their names, and a busy router is noted"

@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.10.0 — who made it.** In the [Full edition](#editions-standard-and-full) the Network Map shows the maker of every device: a device without a name says *Espressif* or *Hikvision* instead of only an address. Dev Logs notes when the router is busy for a while.
 - **v2.9.2 — less work for the router.** The Network Map and the Overview ask for device names, Wi-Fi networks and interfaces only when they can have changed, and pages open with fewer requests.
 - **v2.9.1 — safer smart-home Wi-Fi, guests and backups.** Fixes from an audit of 2.6 to 2.9: the smart-home Wi-Fi can't come back without its rules after an undone change, a firmware upgrade or a restored backup, *no Internet* has no way around it any more, and it now says which package it needs (`kmod-nft-bridge`); a backup leaves out private keys under any file name.
 - **v2.9.0 — help for devices that move, with OPNsense.** [UniSense](https://github.com/ox1d3x3/unisense) 1.53 can tell this access point about your others with the same Wi-Fi. A device that asks gets the list and decides by itself; none is moved. [How it works](#with-an-opnsense-firewall-unisense).
@@ -172,6 +173,7 @@ Every release is on the [Releases](https://github.com/ox1d3x3/uniwrt-luci/releas
 - Shows which LAN port each wired device is plugged into, and works on access points too: behind another router it shows that router as the uplink and looks up device IP addresses itself
 - Device types detected automatically: phones (including iPhones and Androids that hide their real address), tablets, laptops, computers, TVs, cameras, smart plugs, printers, NAS boxes, consoles and more
 - Tap any device to rename it or pick its icon (CCTV, TV, appliance, IoT, …); choices are saved on the router and kept across upgrades
+- Full edition: who made each device, from the public [IEEE registry](https://standards.ieee.org/products-programs/regauth/) (55,000 address ranges, refreshed with every release, by way of [oui-data](https://github.com/silverwind/oui-data)). Your browser looks it up in a file on your router, so no address leaves your network. Phones that hide their real address have no maker
 - Disconnect a Wi-Fi device, or block it from every Wi-Fi network of the router (saved in the standard Wi-Fi MAC filter, so it survives restarts). Blocked devices are listed at the top of the map, where they can be allowed again
 - Built for low-end routers: one small batched request per refresh, nothing polled when the page is closed or the tab is in the background, all drawing done in your browser
 
@@ -236,7 +238,8 @@ There are two ways to install UniWRT. Both install exactly the same files — th
 |---|---|---|
 | Dashboard, Network Map, live header, themes, settings | ✅ | ✅ |
 | Traffic Map (countries on a world map) | — | ✅ |
-| Extra flash | — | about 1.5 MB |
+| Device makers on the Network Map | — | ✅ |
+| Extra flash | — | about 2.3 MB |
 | Best for | any router | 2+ CPU cores and 128 MB+ RAM, routing your internet connection |
 
 Run in a terminal, the installer looks at the router first: model, OpenWrt version, CPU cores, RAM, free flash, what is installed, and whether this box is the **main router** (its internet route leaves through a NAT/masquerading firewall zone) or an **access point** behind another router. It then recommends an edition and says why in one line — Full on a main router with 2+ cores and enough RAM and flash, Standard everywhere else — and warns when Full is a poor fit.

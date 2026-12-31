@@ -116,6 +116,14 @@ jobs:
             [ "$i" = 3 ] && exit 1; sleep 20
           done
 
+      - name: Build the list of device makers (IEEE registry)
+        run: |
+          set -euo pipefail
+          for i in 1 2 3; do
+            python3 scripts/make-makers.py luci-theme-uniwrt-full/htdocs/luci-static/uniwrt/makers.bin.gz && break
+            [ "$i" = 3 ] && exit 1; sleep 20
+          done
+
       - name: Build package with OpenWrt SDK
         # Select the locales explicitly before compiling; the generic SDK action
         # does not expose a way to enable CONFIG_LUCI_LANG_*.
@@ -333,7 +341,7 @@ jobs:
           ```
 
           In a terminal it shows a menu: pick the **Standard** edition (recommended, light on any
-          router) or the **Full** edition (adds the Traffic Map; best on 2+ cores and 128 MB+ RAM).
+          router) or the **Full** edition (adds the Traffic Map and device makers; best on 2+ cores and 128 MB+ RAM).
           Non-interactive: add `--standard` or `--full`.
 
           The standalone install is not registered as a package, so **Attended Sysupgrade keeps working**,

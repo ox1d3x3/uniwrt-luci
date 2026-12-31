@@ -19,9 +19,10 @@ archives() {
 	local a="$W/archives"; rm -rf "${a:?}"; mkdir -p "$a/std/www" "$a/std/usr/share/ucode/luci" "$a/full/www"
 	cp -a luci-theme-uniwrt/root/. "$a/std/"; cp -a luci-theme-uniwrt/htdocs/. "$a/std/www/"; cp -a luci-theme-uniwrt/ucode/. "$a/std/usr/share/ucode/luci/"
 	cp -a luci-theme-uniwrt-full/root/. "$a/full/"; cp -a luci-theme-uniwrt-full/htdocs/. "$a/full/www/"
-	# no test reads the country database, it only has to be there
+	# no test reads the country database or the makers here, they only have to be there
 	mkdir -p "$a/full/www/luci-static/uniwrt/geo"
 	[ -s "$a/full/www/luci-static/uniwrt/geo/geo.bin.gz" ] || echo test | gzip > "$a/full/www/luci-static/uniwrt/geo/geo.bin.gz"
+	[ -s "$a/full/www/luci-static/uniwrt/makers.bin.gz" ] || echo test | gzip > "$a/full/www/luci-static/uniwrt/makers.bin.gz"
 	( cd "$a/std" && find . -type f | sort > ../l && tar -czf ../luci-theme-uniwrt-standalone.tar.gz -T ../l )
 	( cd "$a/full" && find . -type f | sort > ../l && tar -czf ../luci-theme-uniwrt-full.tar.gz -T ../l )
 }

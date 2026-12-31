@@ -52,6 +52,7 @@ for I18N_IPK in "$@"; do
 done
 
 if [ "$ADDON" = 1 ]; then
+	[ -s "$WORK/root/www/luci-static/uniwrt/makers.bin.gz" ] || { echo "error: the list of makers is missing" >&2; exit 1; }
 	[ -f "$WORK/root/usr/share/rpcd/ucode/uniwrt-traffic" ] || { echo "error: not a luci-theme-uniwrt-full package" >&2; exit 1; }
 	VERSION_FILE=""
 else

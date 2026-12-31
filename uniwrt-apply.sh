@@ -10,7 +10,7 @@
 #
 # Options for a standalone install:
 #   --standard         Standard edition (the default; light on any router)
-#   --full             Full edition: Standard plus the Traffic Map
+#   --full             Full edition: Standard plus Traffic Map and device makers
 #   --version vX.Y.Z   Install that release instead of the latest
 #   --file PATH        Install from a downloaded luci-theme-uniwrt-standalone.tar.gz
 #                      (for --full, luci-theme-uniwrt-full.tar.gz must sit beside it)
@@ -461,7 +461,7 @@ do_install() {
 	clear_caches
 
 	if [ "$EDITION" = full ]; then
-		say "Edition: Full (Traffic Map is under its own menu entry)"
+		say "Edition: Full (Traffic Map is under its own menu entry, makers are on the Network Map)"
 	else
 		say "Edition: Standard"
 	fi
@@ -760,7 +760,7 @@ recommend() {
 	full_fit=1; fit_why=""
 	if [ "$cores" -lt 2 ]; then full_fit=0; fit_why="single-core CPU"; fi
 	if [ "$ram_mb" -lt 120 ]; then full_fit=0; fit_why="${fit_why:+$fit_why, }only $ram_mb MB RAM"; fi
-	if [ -n "$free_kb" ] && [ "$free_kb" -lt 2500 ]; then full_fit=0; fit_why="${fit_why:+$fit_why, }only $free_kb KB flash free"; fi
+	if [ -n "$free_kb" ] && [ "$free_kb" -lt 3000 ]; then full_fit=0; fit_why="${fit_why:+$fit_why, }only $free_kb KB flash free"; fi
 	if [ "$role" = ap ]; then full_fit=0; fit_why="${fit_why:+$fit_why, }access point — the main router handles internet traffic"; fi
 	if [ "$full_fit" = 1 ] && [ "$role" = main ] && [ "$cores" -ge 2 ] && [ "$ram_mb" -ge 200 ]; then
 		rec=full; rec_why="$cores cores, $ram_mb MB RAM, and this router handles your internet traffic"
@@ -844,8 +844,9 @@ show_menu() {
 		printf '       Light on any router; about 1 MB of flash.\n'
 		printf '  2) %s Full edition%b\n' "$verb" "$(tag full)"
 		printf '       Everything in Standard plus the Traffic Map: which countries your\n'
-		printf '       internet traffic goes to, live on a world map. About 1.5 MB more\n'
-		printf '       flash; for a main router with 2+ CPU cores and 128 MB+ RAM.\n'
+		printf '       internet traffic goes to, live on a world map, and who made each\n'
+		printf '       device on the Network Map. About 2.3 MB more flash; for a main\n'
+		printf '       router with 2+ CPU cores and 128 MB+ RAM.\n'
 		[ "$full_fit" = 0 ] && printf '       \033[33mNot recommended here: %s.\033[0m\n' "$fit_why"
 		printf '  3) Advanced — package install, a specific version, keep current theme\n'
 		printf '  4) Status — check the installed files\n'
