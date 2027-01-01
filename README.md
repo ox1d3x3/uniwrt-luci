@@ -41,6 +41,7 @@ curl -fsSL -o /tmp/uniwrt-apply.sh https://github.com/ox1d3x3/uniwrt-luci/releas
 
 ## What's new
 
+- **v2.10.1 — patient with a busy router.** The header waits for an answer before it asks again, so pages stay usable while the router is busy. *Upgrade all* follows upgrades that take longer than a minute and shows how they really ended.
 - **v2.10.0 — who made it.** In the [Full edition](#editions-standard-and-full) the Network Map shows the maker of every device: a device without a name says *Espressif* or *Hikvision* instead of only an address. Dev Logs notes when the router is busy for a while.
 - **v2.9.2 — less work for the router.** The Network Map and the Overview ask for device names, Wi-Fi networks and interfaces only when they can have changed, and pages open with fewer requests.
 - **v2.9.1 — safer smart-home Wi-Fi, guests and backups.** Fixes from an audit of 2.6 to 2.9: the smart-home Wi-Fi can't come back without its rules after an undone change, a firmware upgrade or a restored backup, *no Internet* has no way around it any more, and it now says which package it needs (`kmod-nft-bridge`); a backup leaves out private keys under any file name.

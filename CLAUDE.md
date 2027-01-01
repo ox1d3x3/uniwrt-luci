@@ -46,4 +46,6 @@ More than one chat works on `main`: `git fetch` and fast-forward before starting
 - Smart-home and guest Wi-Fi: never on the air without their rules. While a Wi-Fi change can be undone (`/tmp/unisense-undo/wireless.*`) their rules must not go. `/etc/uci-defaults/01-unisense-apart` fails on purpose, so it runs at every start and switches them off on a firmware without UniWRT.
 - The bridge rules need `kmod-nft-bridge`, which OpenWrt does not ship; Ubuntu's kernel has it, so only `.github/workflows/roaming.yml` (OpenWrt in a virtual machine: restart, power cut, upgrade) shows what a router does.
 - Makefiles: `conffiles`, `prerm` and `postrm` go above `include luci.mk`, or they are silently left out.
+- The web server hangs up on a program after 60 seconds (`script_timeout`), but the program goes on: see `pkgall-uniwrt.js`. procd newer than OpenWrt 25.12.7's also ends everything a service started when that service stops, so an upgrade of `uhttpd` started from the browser would then be cut off. Check this before supporting the next release.
+- Whatever asks the router again and again must return its promise to `poll.add` and never ask while an answer is still due (`tests/test-patience.js`).
 - Reports must not contain names, addresses or passwords. Say honestly what was not tested on a real router.

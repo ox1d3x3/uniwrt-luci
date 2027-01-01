@@ -44,6 +44,13 @@ else
   bad "device makers (see above)"
 fi
 
+echo "== A busy router =="
+if [ -n "$NODE" ] && "$NODE" tests/test-patience.js; then
+  ok "the header waits for its answers, and Upgrade all for a long upgrade"
+else
+  bad "a busy router (see above)"
+fi
+
 echo "== Dev Logs =="
 if [ -n "$NODE" ] && "$NODE" tests/test-devlog.js; then
   ok "calls have their names, and a busy router is noted"

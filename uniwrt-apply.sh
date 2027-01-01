@@ -343,7 +343,7 @@ do_install() {
 	avail="$(df -P -k "$R/www" 2>/dev/null | awk 'END{print $4}')"
 	case "$avail" in ''|*[!0-9]*) avail="" ;; esac
 	if [ -n "$avail" ] && [ "$avail" -lt $((need + 64)) ]; then
-		die "Not enough free space: need about $((need + 64)) KB, ${avail} KB available. Nothing was changed.$( [ "$EDITION" = full ] && echo " The Standard edition needs about 1.5 MB less.")"
+		die "Not enough free space: need about $((need + 64)) KB, ${avail} KB available. Nothing was changed.$( [ "$EDITION" = full ] && echo " The Standard edition needs about 2.5 MB less.")"
 	fi
 
 	fresh=1
